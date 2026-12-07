@@ -57,6 +57,21 @@ import type {
   MusicTrackReportInput,
   RoomMusicSnapshot,
 } from "./music"
+import type {
+  WorldLeftEvent,
+  WorldMoveInput,
+  WorldMovedEvent,
+  WorldTempo,
+  WorldTempoGetInput,
+  WorldTempoTapInput,
+} from "./world"
+import type {
+  DjBlastEvent,
+  DjBooth,
+  DjSignalEvent,
+  DjSignalInput,
+  DjStatusInput,
+} from "./dj"
 
 export type GameError = {
   code: string
@@ -232,6 +247,29 @@ export type ClientToServerEvents = {
   "music:ended": (input: MusicTrackReportInput) => void
   /** A client's player cannot play the current track (blocked embed, removed). */
   "music:unplayable": (input: MusicTrackReportInput) => void
+  /** Where this player's lounge avatar is. Relayed to the room, not stored. */
+  "world:move": (input: WorldMoveInput) => void
+  /** This player closed the lounge. */
+  "world:leave": () => void
+  /** Sets the room's beat grid for a song from someone tapping along. */
+  "world:tapTempo": (input: WorldTempoTapInput) => void
+  /** The best known beat grid for a song: tapped, looked up, or none. */
+  "world:getTempo": (
+    input: WorldTempoGetInput,
+    ack: (result: CommandResult<WorldTempo | null>) => void
+  ) => void
+  /** Who is on the lounge decks, if anyone. */
+  "dj:getBooth": (ack: (result: CommandResult<DjBooth | null>) => void) => void
+  /** Take the free decks. */
+  "dj:take": (ack: (result: CommandResult<DjBooth>) => void) => void
+  /** Step off the decks. */
+  "dj:leave": () => void
+  /** The DJ's decks started, stopped or changed song. */
+  "dj:status": (input: DjStatusInput) => void
+  /** WebRTC handshake between the DJ and one listener (by socket). */
+  "dj:signal": (input: DjSignalInput) => void
+  /** The DJ fires (or stops) the stage's CO2 cannons. */
+  "dj:blast": (input: DjBlastEvent) => void
   "voice:join": (
     ack: (
       result: CommandResult<{ sessionId: string; states: VoiceStateEvent[] }>
@@ -316,6 +354,12 @@ export type ServerToClientEvents = {
   "voice:signal": (event: VoiceSignalEvent) => void
   "room:error": (error: GameError) => void
   "music:state": (snapshot: RoomMusicSnapshot) => void
+  "world:moved": (event: WorldMovedEvent) => void
+  "world:left": (event: WorldLeftEvent) => void
+  "world:tempo": (tempo: WorldTempo) => void
+  "dj:booth": (booth: DjBooth | null) => void
+  "dj:signal": (event: DjSignalEvent) => void
+  "dj:blast": (event: DjBlastEvent) => void
 }
 
 export type InterServerEvents = Record<string, never>
