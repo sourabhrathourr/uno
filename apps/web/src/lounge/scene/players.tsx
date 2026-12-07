@@ -3,7 +3,7 @@ import { useFrame, useThree } from "@react-three/fiber"
 import { Vector3 } from "three"
 
 import { controls, movementInput } from "../controls"
-import { ROOM, SPAWN, TABLE } from "../layout"
+import { DJ_BOOTH, DJ_SPOT, ROOM, SPAWN, STAGE, TABLE } from "../layout"
 import { lounge } from "../lounge-store"
 import { JUMP_SPEED, RUN_SPEED, WALK_SPEED, stepBody } from "../physics"
 import { Avatar, lookForPlayer } from "./avatar"
@@ -20,6 +20,13 @@ export type PlayerExtras = {
 /** How close you must be to your chair to sit with E. */
 export const SIT_RANGE = 2.4
 
+/** How close to the DJ booth you must be to take the decks. */
+export const BOOTH_RANGE = 4.8
+const BOOTH_CENTER = {
+  x: (DJ_BOOTH.minX + DJ_BOOTH.maxX) / 2,
+  z: (DJ_BOOTH.minZ + DJ_BOOTH.maxZ) / 2,
+}
+
 type LocalProps = {
   room: RoomSnapshot
   selfId: string
@@ -28,10 +35,14 @@ type LocalProps = {
   firstPerson: boolean
   /** Whose seat the first-person camera sits at (yours, or who you watch). */
   viewSeatId: string
+  /** On the decks: stand behind the booth facing the crowd. */
+  djing: boolean
   extras: PlayerExtras
   publish: (state: WorldAvatarState) => void
   /** Written every frame so the overlay can show prompts. */
-  status: { current: { nearSeat: boolean; dancing: boolean } }
+  status: {
+    current: { nearSeat: boolean; nearBooth: boolean; dancing: boolean }
+  }
 }
 
 const lookTarget = new Vector3()
@@ -44,6 +55,7 @@ export function LocalPlayer({
   seated,
   firstPerson,
   viewSeatId,
+  djing,
   extras,
   publish,
   status,
@@ -132,6 +144,37 @@ export function LocalPlayer({
       smoothLook.lerp(lookTarget, 1 - Math.exp(-dt * 6))
       camera.lookAt(smoothLook)
       status.current.nearSeat = true
+      status.current.nearBooth = false
+      status.current.dancing = false
+      publish({ ...s })
+      return
+    }
+
+    if (djing) {
+      // Behind the decks, facing the crowd, nodding along.
+      b.x = DJ_SPOT.x
+      b.z = DJ_SPOT.z
+      b.y = STAGE.top
+      b.vy = 0
+      b.grounded = true
+      s.x = DJ_SPOT.x
+      s.y = STAGE.top
+      s.z = DJ_SPOT.z
+      s.heading = 0
+      s.animation = "dance"
+      s.dance = 0
+      dancing.current = null
+      controls.jump = false
+      controls.dance = null
+      v.yaw = Math.PI
+      // Over the DJ's shoulder: the decks in front, the dance floor beyond.
+      desired.set(DJ_SPOT.x, STAGE.top + 2.5, DJ_SPOT.z - 1.3)
+      lookTarget.set(0, 0.9, -4.5)
+      camera.position.lerp(desired, 1 - Math.exp(-dt * 4))
+      smoothLook.lerp(lookTarget, 1 - Math.exp(-dt * 4))
+      camera.lookAt(smoothLook)
+      status.current.nearSeat = false
+      status.current.nearBooth = true
       status.current.dancing = false
       publish({ ...s })
       return
@@ -197,6 +240,8 @@ export function LocalPlayer({
       ? Math.hypot(seat.x - s.x, seat.z - s.z) < SIT_RANGE
       : false
     status.current.nearSeat = nearSeat
+    status.current.nearBooth =
+      Math.hypot(BOOTH_CENTER.x - s.x, BOOTH_CENTER.z - s.z) < BOOTH_RANGE
     status.current.dancing = dancing.current !== null
     if (controls.interact) {
       controls.interact = false
@@ -242,6 +287,7 @@ export function LocalPlayer({
       crowned={room.crownPlayerId === selfId}
       bubble={extras.bubbles[selfId] ?? null}
       badge={badgeFor(gameState)}
+      dj={djing}
     />
   )
 }
@@ -264,6 +310,8 @@ type OthersProps = {
   ids: Array<string>
   remotes: { current: Map<string, RemoteAvatar> }
   extras: PlayerExtras
+  /** Whoever is on the decks wears the headphones. */
+  djId: string | null
 }
 
 /**
@@ -276,6 +324,7 @@ export function OtherPlayers({
   ids,
   remotes,
   extras,
+  djId,
 }: OthersProps) {
   const inWorld = new Set(ids)
   return (
@@ -292,6 +341,7 @@ export function OtherPlayers({
           crowned: room.crownPlayerId === player.id,
           bubble: extras.bubbles[player.id] ?? null,
           badge: badgeFor(gameState),
+          dj: player.id === djId,
         }
         if (inWorld.has(player.id))
           return (

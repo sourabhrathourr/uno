@@ -7,6 +7,7 @@ import {
   sampleBeat,
   tempoFromTaps,
 } from "./beat"
+import { LiveBeatTracker } from "./live-beat"
 import type { RoomMusicSnapshot, WorldTempo } from "@workspace/game"
 
 import type { BeatGrid, Mood } from "./beat"
@@ -37,6 +38,14 @@ const PALETTES: Record<Mood, Array<Array<string>>> = {
   ],
 }
 
+export type LiveMix = {
+  analyser: AnalyserNode
+  bpm: number | null
+  djName: string
+  /** Changes with the song, so the colour set changes too. */
+  key: string
+}
+
 /**
  * Everything the lights read each frame. Mutated in place by `update`, so
  * scene components can read it inside useFrame without re-rendering.
@@ -60,21 +69,42 @@ export class BeatState {
   readonly colors = [new Color(), new Color(), new Color()]
   private readonly targets = [new Color(), new Color(), new Color()]
   reducedMotion = false
+  private readonly live = new LiveBeatTracker()
 
   update(
     now: number,
     dt: number,
     snapshot: RoomMusicSnapshot | null,
     receivedAt: number,
-    grid: BeatGrid
+    grid: BeatGrid,
+    /** A DJ's live mix: the lights follow what it actually sounds like. */
+    live: LiveMix | null = null
   ) {
     this.time += dt
-    this.playing =
-      snapshot?.status === "playing" && Boolean(snapshot.nowPlaying)
-    this.grid = this.playing ? grid : { ...grid, mood: "idle" }
+    if (live) {
+      this.live.listen(live.analyser, live.bpm, dt)
+      this.playing = true
+      this.grid = {
+        bpm: live.bpm ?? 120,
+        offsetSec: 0,
+        mood: this.live.mood(live.bpm),
+        source: "live",
+        setByName: live.djName,
+      }
+    } else {
+      this.playing =
+        snapshot?.status === "playing" && Boolean(snapshot.nowPlaying)
+      this.grid = this.playing ? grid : { ...grid, mood: "idle" }
+    }
     const mood = this.grid.mood
 
-    if (this.playing && snapshot) {
+    if (live) {
+      this.beat = this.live.beat
+      this.phase = this.beat - Math.floor(this.beat)
+      this.kick = this.live.kick
+      this.bar = Math.floor(this.beat / 4)
+      this.phrase = Math.floor(this.beat / 32)
+    } else if (this.playing && snapshot) {
       this.positionSec = estimatePositionSec(snapshot, receivedAt, now)
       const sample = sampleBeat(this.positionSec, this.grid)
       this.beat = sample.beat
@@ -117,7 +147,9 @@ export class BeatState {
     const sets = PALETTES[mood]
     const step =
       mood === "chill" ? 8 : mood === "groove" ? 4 : mood === "hype" ? 2 : 1
-    const seed = hashString(snapshot?.nowPlaying?.id ?? "idle")
+    const seed = hashString(
+      live ? live.key : (snapshot?.nowPlaying?.id ?? "idle")
+    )
     const index = (Math.floor(this.bar / step) + seed) % sets.length
     const set = sets[Math.abs(index)]
     for (let i = 0; i < 3; i++) this.targets[i].set(set[i])

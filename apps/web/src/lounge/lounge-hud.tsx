@@ -3,6 +3,7 @@ import {
   Armchair,
   ArrowBigUp,
   CircleHelp,
+  Disc3,
   LayoutGrid,
   Music2,
   PartyPopper,
@@ -13,7 +14,11 @@ import {
 import { controls, installLoungeKeys } from "./controls"
 import { lounge } from "./lounge-store"
 import { FullscreenButton } from "./fullscreen-button"
-import type { RoomSnapshot, SendChatMessageInput } from "@workspace/game"
+import type {
+  DjBooth,
+  RoomSnapshot,
+  SendChatMessageInput,
+} from "@workspace/game"
 import type { BeatGrid } from "./beat"
 import type { BeatState } from "./beat-engine"
 import { MusicButton } from "@/components/music-player"
@@ -33,10 +38,21 @@ type Props = {
   beat: BeatState
   tap: () => void
   tapCount: number
-  status: { current: { nearSeat: boolean; dancing: boolean } }
+  status: {
+    current: { nearSeat: boolean; nearBooth: boolean; dancing: boolean }
+  }
   seated: boolean
   ready: boolean
   onSendChatMessage: (input: SendChatMessageInput) => void | Promise<boolean>
+  dj: {
+    booth: DjBooth | null
+    /** You're on the decks; the console covers the bottom. */
+    active: boolean
+    busy: boolean
+    error: string | null
+    clearError: () => void
+    take: () => void
+  }
 }
 
 const PANEL =
@@ -53,6 +69,7 @@ export function LoungeHud({
   seated,
   ready,
   onSendChatMessage,
+  dj,
 }: Props) {
   const [helpOpen, setHelpOpen] = useState(() => {
     try {
@@ -63,6 +80,7 @@ export function LoungeHud({
   })
   const [hint, setHint] = useState<string | null>(null)
   const [nearSeat, setNearSeat] = useState(false)
+  const [nearBooth, setNearBooth] = useState(false)
   const chatInput = useRef<HTMLInputElement>(null)
   const coarse = useCoarsePointer()
   const isMyTurn =
@@ -87,19 +105,33 @@ export function LoungeHud({
   }
 
   useEffect(() => {
-    controls.enabled = !seated
+    controls.enabled = !seated && !dj.active
     return () => {
       controls.enabled = true
     }
-  }, [seated])
+  }, [seated, dj.active])
+
+  useEffect(() => {
+    if (!dj.error) return
+    setHint(dj.error)
+    dj.clearError()
+  }, [dj.error, dj.clearError])
+
+  const boothTaken = Boolean(dj.booth && dj.booth.djPlayerId !== selfId)
 
   useEffect(
     () =>
       installLoungeKeys((key, event) => {
+        // On the decks, the keyboard belongs to the console.
+        if (dj.active) return
         if (key === "e") {
           if (seated) lounge.stand()
           else if (status.current.nearSeat) controls.interact = true
-          else setHint("Walk up to your chair at the table, or press Sit.")
+          else if (status.current.nearBooth) {
+            if (boothTaken)
+              setHint(`${dj.booth?.djName} is on the decks right now.`)
+            else dj.take()
+          } else setHint("Walk up to your chair at the table, or press Sit.")
           return
         }
         // Everything else belongs to the table while seated.
@@ -111,15 +143,15 @@ export function LoungeHud({
         }
         if (key === "h" || key === "?") setHelpOpen((open) => !open)
       }),
-    [seated, tap]
+    [seated, tap, dj.active, dj.take, dj.booth, boothTaken]
   )
 
   // Mirror the scene's proximity flag into React a few times a second.
   useEffect(() => {
-    const timer = window.setInterval(
-      () => setNearSeat(status.current.nearSeat),
-      200
-    )
+    const timer = window.setInterval(() => {
+      setNearSeat(status.current.nearSeat)
+      setNearBooth(status.current.nearBooth)
+    }, 200)
     return () => window.clearInterval(timer)
   }, [status])
 
@@ -146,13 +178,17 @@ export function LoungeHud({
 
       {/* Leaves room for the toolbar on the right at phone widths. */}
       <div className="absolute top-3 left-3 flex max-w-[min(360px,calc(100vw-10.5rem))] flex-col gap-2 sm:top-4 sm:left-4">
-        <NowPlaying
-          grid={grid}
-          beat={beat}
-          tap={tap}
-          tapCount={tapCount}
-          coarse={coarse}
-        />
+        {dj.booth?.live ? (
+          <DjNowPlaying booth={dj.booth} beat={beat} />
+        ) : (
+          <NowPlaying
+            grid={grid}
+            beat={beat}
+            tap={tap}
+            tapCount={tapCount}
+            coarse={coarse}
+          />
+        )}
       </div>
 
       <div className="pointer-events-auto absolute top-3 right-3 sm:top-4 sm:right-4">
@@ -186,56 +222,128 @@ export function LoungeHud({
 
       {helpOpen && <HelpCard coarse={coarse} onClose={closeHelp} />}
 
-      <div
-        className={
-          "absolute inset-x-0 flex flex-col items-center gap-2 px-3 " +
-          // Without touch controls the chat bar takes the bottom on phones.
-          (coarse
-            ? "bottom-[max(1rem,env(safe-area-inset-bottom))]"
-            : "bottom-[4.5rem] sm:bottom-4")
-        }
-      >
-        {hint && (
+      {dj.active && hint && (
+        <div className="absolute inset-x-0 top-20 flex justify-center px-3">
           <p className={PANEL + " px-3 py-1.5 text-xs text-white/75"}>{hint}</p>
-        )}
-        <button
-          type="button"
-          onClick={() => lounge.sit()}
+        </div>
+      )}
+
+      {!dj.active && (
+        <div
           className={
-            "pointer-events-auto inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold transition-transform duration-150 ease-out active:scale-[0.96] " +
-            (isMyTurn
-              ? "bg-white text-black shadow-[0_0_40px_rgba(255,255,255,0.35)] motion-safe:animate-pulse"
-              : nearSeat
-                ? "bg-white/90 text-black"
-                : "border border-white/10 bg-[#0b0a0d]/75 text-white/85 backdrop-blur-md")
+            "absolute inset-x-0 flex flex-col items-center gap-2 px-3 " +
+            // Without touch controls the chat bar takes the bottom on phones.
+            (coarse
+              ? "bottom-[max(1rem,env(safe-area-inset-bottom))]"
+              : "bottom-[4.5rem] sm:bottom-4")
           }
         >
-          <Armchair className="size-4" strokeWidth={2} />
-          {isMyTurn
-            ? "Your turn — sit and play"
-            : room.status === "lobby"
-              ? "Sit at the table"
-              : outThisMatch
-                ? "Sit and watch"
-                : "Sit and play"}
-          {!coarse && (nearSeat || isMyTurn) && (
-            <kbd className="rounded bg-black/10 px-1.5 py-0.5 text-[11px] font-medium">
-              E
-            </kbd>
+          {hint && (
+            <p className={PANEL + " px-3 py-1.5 text-xs text-white/75"}>
+              {hint}
+            </p>
           )}
-        </button>
+          {nearBooth && !nearSeat && (
+            <button
+              type="button"
+              disabled={boothTaken || dj.busy}
+              onClick={dj.take}
+              className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-fuchsia-500 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_0_40px_rgba(217,70,239,0.45)] transition-transform duration-150 ease-out active:scale-[0.96] disabled:bg-[#0b0a0d]/75 disabled:text-white/70 disabled:shadow-none"
+            >
+              <Disc3
+                className={"size-4 " + (dj.busy ? "animate-spin" : "")}
+                strokeWidth={2}
+              />
+              {boothTaken
+                ? `${dj.booth?.djName} is on the decks`
+                : dj.busy
+                  ? "Setting up the decks…"
+                  : "Take the decks"}
+              {!coarse && !boothTaken && !dj.busy && (
+                <kbd className="rounded bg-black/20 px-1.5 py-0.5 text-[11px] font-medium">
+                  E
+                </kbd>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => lounge.sit()}
+            className={
+              "pointer-events-auto inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold transition-transform duration-150 ease-out active:scale-[0.96] " +
+              (isMyTurn
+                ? "bg-white text-black shadow-[0_0_40px_rgba(255,255,255,0.35)] motion-safe:animate-pulse"
+                : nearSeat
+                  ? "bg-white/90 text-black"
+                  : "border border-white/10 bg-[#0b0a0d]/75 text-white/85 backdrop-blur-md")
+            }
+          >
+            <Armchair className="size-4" strokeWidth={2} />
+            {isMyTurn
+              ? "Your turn — sit and play"
+              : room.status === "lobby"
+                ? "Sit at the table"
+                : outThisMatch
+                  ? "Sit and watch"
+                  : "Sit and play"}
+            {!coarse && (nearSeat || isMyTurn) && (
+              <kbd className="rounded bg-black/10 px-1.5 py-0.5 text-[11px] font-medium">
+                E
+              </kbd>
+            )}
+          </button>
+        </div>
+      )}
+
+      {!dj.active && (
+        <ChatLine
+          room={room}
+          inputRef={chatInput}
+          coarse={coarse}
+          onSend={(body) =>
+            onSendChatMessage({ channel: "public", kind: "text", body })
+          }
+        />
+      )}
+
+      {coarse && !dj.active && <TouchControls />}
+    </div>
+  )
+}
+
+/** While a DJ is live, the top card is theirs. */
+function DjNowPlaying({ booth, beat }: { booth: DjBooth; beat: BeatState }) {
+  const disc = useRef<SVGSVGElement>(null)
+  useEffect(() => {
+    let frame = 0
+    const loop = () => {
+      if (disc.current)
+        disc.current.style.transform = `scale(${1 + beat.kick * 0.18})`
+      frame = requestAnimationFrame(loop)
+    }
+    frame = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(frame)
+  }, [beat])
+  const track = booth.nowPlaying
+  return (
+    <div className={PANEL + " flex items-center gap-3 p-2 pr-3"}>
+      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-fuchsia-500/40 to-cyan-400/30">
+        <Disc3 ref={disc} className="size-5 text-white" strokeWidth={2} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-rose-300 uppercase">
+          <span className="size-1.5 rounded-full bg-rose-400 motion-safe:animate-pulse" />
+          {booth.djName} · live
+        </p>
+        <p className="truncate text-[13px] font-semibold">
+          {track?.title ?? "Mixing…"}
+        </p>
+        {track?.bpm && (
+          <p className="text-[11px] text-white/55 tabular-nums">
+            {Math.round(track.bpm)} BPM
+          </p>
+        )}
       </div>
-
-      <ChatLine
-        room={room}
-        inputRef={chatInput}
-        coarse={coarse}
-        onSend={(body) =>
-          onSendChatMessage({ channel: "public", kind: "text", body })
-        }
-      />
-
-      {coarse && <TouchControls />}
     </div>
   )
 }

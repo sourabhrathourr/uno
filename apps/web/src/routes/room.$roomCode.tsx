@@ -121,6 +121,7 @@ import {
   useRoomMusic,
 } from "@/lib/room-music"
 import { MusicButton, RoomMusic } from "@/components/music-player"
+import { DjRoomAudio } from "@/lib/dj/dj-room"
 import {
   canStageCardWithSelection,
   cardsInIdOrder,
@@ -1050,6 +1051,13 @@ function RoomPage() {
         </div>
       )}
       {player && <RoomMusic controller={music} />}
+      {player && (
+        <DjRoomAudio
+          key={joinedSocketId ?? "offline"}
+          socket={joinedSocketId ? socket : null}
+          selfId={player.id}
+        />
+      )}
       <VoiceAudioOutputs
         streamsByPlayerId={voice.remoteStreamsByPlayerId}
         connectionIssues={voice.connectionIssues}

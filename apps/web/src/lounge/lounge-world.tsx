@@ -4,6 +4,8 @@ import { PerformanceMonitor } from "@react-three/drei"
 import { Bloom, EffectComposer, Vignette } from "@react-three/postprocessing"
 
 import { BeatState, useBeatGrid } from "./beat-engine"
+import { DjConsole } from "./dj/dj-console"
+import { useDjSession } from "./dj/session"
 import { controls } from "./controls"
 import { useLounge } from "./lounge-store"
 import { CardSnapshotter, prefetchCards } from "./real-cards"
@@ -18,14 +20,18 @@ import { Lights } from "./scene/lights"
 import { LocalPlayer, OtherPlayers, useChatBubbles } from "./scene/players"
 import { Room } from "./scene/room"
 import { Stage } from "./scene/stage"
+import { Co2Cannons, setCo2 } from "./scene/co2"
 import { GameTable3D } from "./scene/table"
 import type { RoomActions } from "./seated-hud"
 import type { HandView } from "./scene/held-hand"
 import type { SupportActions } from "./spectate"
 import type { GameActions } from "./seated-play"
 import type { BeatGrid } from "./beat"
+import type { LiveMix } from "./beat-engine"
 import type { PerspectiveCamera } from "three"
 import type {
+  DjBooth,
+  MusicTrack,
   PlayerGameSnapshot,
   PlayerSocialSnapshot,
   RoomSnapshot,
@@ -34,6 +40,7 @@ import type {
 import type { GameSocket } from "@/lib/realtime"
 import type { RoomMusicController } from "@/lib/room-music"
 import { useMusicController } from "@/lib/room-music"
+import { useDjBooth, useLiveAnalyser } from "@/lib/dj/dj-room"
 
 export type LoungeWorldProps = {
   room: RoomSnapshot
@@ -59,14 +66,55 @@ const CAMERA = {
   position: [0, 2.6, 15] as [number, number, number],
 }
 
-function SeatedLens({ firstPerson }: { firstPerson: boolean }) {
+function SeatedLens({
+  firstPerson,
+  djing,
+}: {
+  firstPerson: boolean
+  djing: boolean
+}) {
   const { camera, size } = useThree()
+  const strip = useRef(size.height)
+  const frame = useRef(0)
   // Checked every frame, so nothing else can leave the lens wrong for long.
   useFrame(() => {
     const lens = camera as PerspectiveCamera
+    if (djing) {
+      // The console covers the bottom: render a normal shot into the strip
+      // above it, as if that strip were the whole screen.
+      if (frame.current++ % 15 === 0) {
+        const top = document
+          .querySelector("[data-dj-console]")
+          ?.getBoundingClientRect().top
+        strip.current = Math.max(80, Math.round(top ?? size.height))
+      }
+      const height = strip.current
+      const aspect = size.width / height
+      // About 80 degrees across, however wide the strip is.
+      const fov = Math.min(
+        60,
+        (2 * Math.atan(Math.tan((80 * Math.PI) / 360) / aspect) * 180) / Math.PI
+      )
+      const view = lens.view
+      if (
+        lens.fov !== fov ||
+        lens.aspect !== aspect ||
+        view?.fullHeight !== height ||
+        view.height !== size.height ||
+        view.fullWidth !== size.width
+      ) {
+        lens.fov = fov
+        lens.aspect = aspect
+        lens.setViewOffset(size.width, height, 0, 0, size.width, size.height)
+      }
+      return
+    }
     const fov = firstPerson ? seatedFov(size.width, size.height) : CAMERA.fov
-    if (lens.fov !== fov) {
+    const aspect = size.width / size.height
+    if (lens.view?.enabled) lens.clearViewOffset()
+    if (lens.fov !== fov || lens.aspect !== aspect) {
       lens.fov = fov
+      lens.aspect = aspect
       lens.updateProjectionMatrix()
     }
   })
@@ -78,10 +126,12 @@ function BeatDriver({
   beat,
   grid,
   music,
+  live,
 }: {
   beat: BeatState
   grid: BeatGrid
   music: RoomMusicController | null
+  live: LiveMix | null
 }) {
   useFrame((_, dt) => {
     beat.update(
@@ -89,10 +139,23 @@ function BeatDriver({
       Math.min(dt, 0.1),
       music?.snapshot ?? null,
       music?.receivedAt ?? 0,
-      grid
+      grid,
+      live
     )
   }, -1)
   return null
+}
+
+/** What the LED wall shows while a DJ is live. */
+function djTrack(booth: DjBooth): MusicTrack {
+  const title = booth.nowPlaying?.title ?? "Live mix"
+  return {
+    id: `dj:${booth.djPlayerId}:${title}`,
+    title,
+    artist: `DJ ${booth.djName} live`,
+    durationSec: null,
+    thumbnailUrl: "",
+  }
 }
 
 export default function LoungeWorld({
@@ -158,7 +221,32 @@ export default function LoungeWorld({
         onThrow: seatedPlay.throwCard,
       }
 
-  const status = useRef({ nearSeat: false, dancing: false })
+  const status = useRef({ nearSeat: false, nearBooth: false, dancing: false })
+  const booth = useDjBooth()
+  const dj = useDjSession(socket, selfId)
+  const analyser = useLiveAnalyser()
+  // The DJ's CO2 button, relayed to everyone in the room.
+  useEffect(() => {
+    if (!socket) return
+    const onBlast = ({ on }: { on: boolean }) => setCo2(on)
+    socket.on("dj:blast", onBlast)
+    return () => {
+      socket.off("dj:blast", onBlast)
+    }
+  }, [socket])
+  const djId = booth?.djPlayerId ?? null
+  useEffect(() => {
+    if (!djId) setCo2(false)
+  }, [djId])
+  const live: LiveMix | null =
+    booth?.live && analyser
+      ? {
+          analyser,
+          bpm: booth.nowPlaying?.bpm ?? null,
+          djName: booth.djName,
+          key: booth.nowPlaying?.title ?? booth.djPlayerId,
+        }
+      : null
   // Capture the cards you're about to see first, so they show up sharp.
   const handKey = (playerGame?.hand ?? []).map((card) => card.id).join(":")
   useEffect(() => {
@@ -183,7 +271,9 @@ export default function LoungeWorld({
 
   const drag = useRef<{ id: number; x: number; y: number } | null>(null)
   const extras = { bubbles, speaking }
-  const track = music?.snapshot?.nowPlaying ?? null
+  const track = booth?.live
+    ? djTrack(booth)
+    : (music?.snapshot?.nowPlaying ?? null)
 
   return (
     <div className="fixed inset-0 z-[5] touch-none bg-[#050407] select-none">
@@ -191,7 +281,7 @@ export default function LoungeWorld({
         className="absolute inset-0"
         onPointerDown={(event) => {
           // Seated, the pointer belongs to your cards, not the camera.
-          if (drag.current || seated) return
+          if (drag.current || seated || dj.active) return
           drag.current = {
             id: event.pointerId,
             x: event.clientX,
@@ -242,11 +332,12 @@ export default function LoungeWorld({
           <color attach="background" args={["#050407"]} />
           <fog attach="fog" args={["#07050b", 16, 38]} />
           <BeatProvider value={beat}>
-            <BeatDriver beat={beat} grid={grid} music={music} />
+            <BeatDriver beat={beat} grid={grid} music={music} live={live} />
             <Lights />
             <Room />
-            <Stage track={track} />
-            <SeatedLens firstPerson={firstPerson} />
+            <Stage track={track} residentDj={!booth} />
+            <Co2Cannons />
+            <SeatedLens firstPerson={firstPerson} djing={dj.active} />
             <GameTable3D
               room={room}
               selfId={selfId}
@@ -292,6 +383,7 @@ export default function LoungeWorld({
               seated={seated}
               firstPerson={firstPerson}
               viewSeatId={viewSeatId}
+              djing={dj.active}
               extras={extras}
               publish={presence.publish}
               status={status}
@@ -302,6 +394,7 @@ export default function LoungeWorld({
               ids={presence.ids}
               remotes={presence.remotes}
               extras={extras}
+              djId={booth?.djPlayerId ?? null}
             />
           </BeatProvider>
           {quality === "high" ? (
@@ -346,7 +439,16 @@ export default function LoungeWorld({
         seated={seated}
         ready={ready}
         onSendChatMessage={onSendChatMessage}
+        dj={{
+          booth,
+          active: dj.active,
+          busy: dj.busy,
+          error: dj.error,
+          clearError: dj.clearError,
+          take: dj.take,
+        }}
       />
+      {dj.active && <DjConsole session={dj} />}
     </div>
   )
 }

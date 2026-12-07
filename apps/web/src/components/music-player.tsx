@@ -46,6 +46,7 @@ import {
   useSongLike,
 } from "@/lib/room-music"
 import { YT_STATE, loadYouTubeApi } from "@/lib/youtube-player"
+import { useDjLive } from "@/lib/dj/dj-room"
 
 /** iOS-style sheet curve: fast out, long settle. */
 /** Level the mute button restores when the slider was dragged to zero. */
@@ -107,6 +108,8 @@ export function RoomMusic({ controller }: { controller: RoomMusicController }) {
   const controllerRef = useRef(controller)
   controllerRef.current = controller
   const { volume, muted } = useMusicVolume()
+  // A live DJ set takes over the room's speakers.
+  const djLive = useDjLive()
   const { isLiked } = useLikedSongs()
 
   useEffect(() => {
@@ -260,13 +263,13 @@ export function RoomMusic({ controller }: { controller: RoomMusicController }) {
     if (!ready || !player) return
     // Volume 0 must mute: YouTube's unMute() can restore its last non-zero
     // level, so setVolume(0) + unMute() kept playing quietly.
-    if (muted || volume === 0) {
+    if (muted || volume === 0 || djLive) {
       player.mute()
       return
     }
     player.unMute()
     player.setVolume(volume)
-  }, [ready, volume, muted])
+  }, [ready, volume, muted, djLive])
 
   // A song you liked in another room counts as liked here too, so the room
   // sees your heart on it as soon as it plays.

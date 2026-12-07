@@ -41,7 +41,14 @@ import type {
 
 const MOOD_INDEX = { idle: 0, chill: 1, groove: 2, hype: 3 } as const
 
-export function Stage({ track }: { track: MusicTrack | null }) {
+export function Stage({
+  track,
+  residentDj = true,
+}: {
+  track: MusicTrack | null
+  /** The house DJ steps aside while a player is on the decks. */
+  residentDj?: boolean
+}) {
   const djState = useRef({
     x: DJ_SPOT.x,
     y: STAGE.top,
@@ -82,7 +89,9 @@ export function Stage({ track }: { track: MusicTrack | null }) {
       </mesh>
 
       <DjBooth />
-      <Avatar state={djState} look={DJ_LOOK} name="DJ" dj />
+      {residentDj && (
+        <Avatar state={djState} look={DJ_LOOK} name="DJ" dj />
+      )}
       <LedWall track={track} />
       {SPEAKERS.map((box, index) => (
         <Speaker key={index} box={box} />

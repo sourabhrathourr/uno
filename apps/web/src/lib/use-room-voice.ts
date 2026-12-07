@@ -97,7 +97,7 @@ function getBuildTimeVoiceIceServers(): Array<RTCIceServer> {
   }
 }
 
-async function loadVoicePeerConfig(): Promise<Array<RTCIceServer>> {
+export async function loadVoicePeerConfig(): Promise<Array<RTCIceServer>> {
   if (voicePeerConfigPromise) return voicePeerConfigPromise
   if (
     voicePeerConfigLoadedAt &&

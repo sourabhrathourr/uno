@@ -14,7 +14,7 @@ export type BeatGrid = {
   bpm: number
   offsetSec: number
   mood: Mood
-  source: "tap" | "lookup" | "guess" | "none"
+  source: "tap" | "lookup" | "guess" | "none" | "live"
   setByName?: string
 }
 
