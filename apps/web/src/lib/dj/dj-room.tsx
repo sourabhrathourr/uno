@@ -302,7 +302,7 @@ export function DjRoomAudio({
           onClick={() => {
             void audio.current?.play().then(() => setNeedsTap(false))
           }}
-          className="fixed bottom-24 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-2 rounded-full bg-fuchsia-500 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-fuchsia-500/30 transition-transform active:scale-[0.97]"
+          className="fixed bottom-24 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-2 rounded-full bg-fuchsia-500 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-fuchsia-500/30 transition-transform active:scale-[0.97] mweb:top-[calc(var(--mw-safe-top)+68px)] mweb:bottom-auto mweb:h-11 mweb:bg-mw-primary mweb:text-mw-on-primary mweb:shadow-mw-pop"
         >
           <Headphones className="size-4" strokeWidth={2.2} />
           Tap to hear {booth.djName}'s set

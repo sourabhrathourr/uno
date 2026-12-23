@@ -331,21 +331,41 @@ const CHAPTERS: Array<Chapter> = [
  * real table. Takes no game state, so it drops into any header with zero prop
  * plumbing.
  */
-export function HowToPlayGuide() {
-  const [open, setOpen] = useState(false)
+/**
+ * Header button plus the guide. Pass `open` / `onOpenChange` to drive it from
+ * somewhere else (the mobile sheets' More tab); the built-in button is then
+ * left out unless `hideTrigger={false}`.
+ */
+export function HowToPlayGuide({
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = controlledOpen !== undefined,
+}: {
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  hideTrigger?: boolean
+} = {}) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  const open = controlledOpen ?? uncontrolledOpen
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setUncontrolledOpen(next)
+    onOpenChange?.(next)
+  }
   const [chapter, setChapter] = useState(0)
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        title="How to play"
-        aria-label="How to play"
-        className={TOOLBAR_BUTTON}
-      >
-        <Lightbulb className="size-4" strokeWidth={2} />
-      </button>
+      {!hideTrigger && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          title="How to play"
+          aria-label="How to play"
+          className={TOOLBAR_BUTTON}
+        >
+          <Lightbulb className="size-4" strokeWidth={2} />
+        </button>
+      )}
       {open && typeof document !== "undefined"
         ? createPortal(
             <HowToPlayDialog

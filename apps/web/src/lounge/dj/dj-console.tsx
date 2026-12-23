@@ -57,7 +57,7 @@ export function DjConsole({ session }: { session: DjSession }) {
   return (
     <div
       data-dj-console
-      className="pointer-events-auto absolute inset-x-0 bottom-0 z-30 flex max-h-[78dvh] flex-col border-t border-white/10 bg-[#0b0a10]/92 text-white shadow-[0_-20px_60px_rgba(0,0,0,0.55)] backdrop-blur-xl"
+      className="pointer-events-auto absolute inset-x-0 bottom-0 z-30 flex max-h-[78dvh] flex-col border-t border-white/10 bg-[#0b0a10]/92 text-white shadow-[0_-20px_60px_rgba(0,0,0,0.55)] backdrop-blur-xl min-[681px]:rounded-t-mw-xl min-[681px]:border-mw-hairline min-[681px]:bg-mw-surface-1/94 min-[681px]:font-mw min-[681px]:text-mw-text-1 min-[681px]:shadow-mw-sheet"
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return
         event.preventDefault()
@@ -130,7 +130,7 @@ export function DjConsole({ session }: { session: DjSession }) {
         <button
           type="button"
           onClick={() => setSongsOpen((open) => !open)}
-          className="mt-2 hidden text-xs font-medium text-white/50 hover:text-white/80 md:block"
+          className="mt-2 hidden text-xs font-medium text-white/50 hover:text-white/80 md:block min-[681px]:mt-3 min-[681px]:h-9 min-[681px]:cursor-pointer min-[681px]:rounded-full min-[681px]:bg-mw-surface-2 min-[681px]:px-4 min-[681px]:text-[13px] min-[681px]:font-bold min-[681px]:text-mw-text-1 min-[681px]:hover:bg-mw-surface-3 min-[681px]:hover:text-mw-text-1"
         >
           {songsOpen ? "Hide songs" : "Show songs"}
         </button>
@@ -153,19 +153,21 @@ function ConsoleHeader({ session }: { session: DjSession }) {
       deck.playing && engine.deck(index as DeckId).loudness() > 0.02
   )
   return (
-    <div className="flex items-center gap-3 px-4 pt-3 pb-2">
+    <div className="flex items-center gap-3 px-4 pt-3 pb-2 min-[681px]:px-5 min-[681px]:pt-4 min-[681px]:pb-3">
       <Disc3
         className={
-          "size-5 text-fuchsia-300 " +
+          "size-5 text-fuchsia-300 min-[681px]:size-6 " +
           (live ? "animate-spin [animation-duration:2.4s]" : "")
         }
         strokeWidth={2}
       />
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-semibold">You're on the decks</div>
-        <div className="flex items-center gap-2 text-xs text-white/55">
+        <div className="text-sm font-semibold min-[681px]:text-[17px] min-[681px]:font-[800] min-[681px]:tracking-[-0.01em]">
+          You&apos;re on the decks
+        </div>
+        <div className="flex items-center gap-2 text-xs text-white/55 min-[681px]:mt-0.5 min-[681px]:gap-3 min-[681px]:text-[13px] min-[681px]:text-mw-text-3">
           {live ? (
-            <span className="flex items-center gap-1 font-semibold text-rose-300">
+            <span className="flex items-center gap-1 font-semibold text-rose-300 min-[681px]:text-mw-danger">
               <Radio className="size-3" strokeWidth={2.4} /> Live to the room
             </span>
           ) : (
@@ -181,7 +183,7 @@ function ConsoleHeader({ session }: { session: DjSession }) {
       <button
         type="button"
         onClick={session.leave}
-        className="flex items-center gap-1.5 rounded-full bg-white/[0.08] px-3 py-1.5 text-xs font-semibold text-white/85 transition-[background-color,transform] active:scale-[0.97] [@media(hover:hover)]:hover:bg-white/[0.14]"
+        className="flex items-center gap-1.5 rounded-full bg-white/[0.08] px-3 py-1.5 text-xs font-semibold text-white/85 transition-[background-color,transform] active:scale-[0.97] [@media(hover:hover)]:hover:bg-white/[0.14] min-[681px]:h-10 min-[681px]:cursor-pointer min-[681px]:gap-2 min-[681px]:bg-mw-red/16 min-[681px]:px-4 min-[681px]:text-[14px] min-[681px]:font-[800] min-[681px]:text-mw-danger min-[681px]:[@media(hover:hover)]:hover:bg-mw-red/24 min-[681px]:[&_svg]:size-4"
       >
         <LogOut className="size-3.5" strokeWidth={2.2} />
         <span className="max-sm:hidden">Leave the decks</span>
@@ -243,10 +245,10 @@ function Co2Button({ onBlast }: { onBlast: (on: boolean) => void }) {
       onPointerCancel={() => fire(false)}
       onContextMenu={(event) => event.preventDefault()}
       className={
-        "flex touch-none items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-[background-color,box-shadow,transform] duration-100 select-none active:scale-[0.97] " +
+        "flex touch-none items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-[background-color,box-shadow,transform] duration-100 select-none active:scale-[0.97] min-[681px]:h-10 min-[681px]:cursor-pointer min-[681px]:gap-2 min-[681px]:px-4 min-[681px]:text-[14px] min-[681px]:font-[800] min-[681px]:[&_svg]:size-4 " +
         (held
-          ? "bg-white text-black shadow-[0_0_28px_rgba(255,255,255,0.7)]"
-          : "bg-white/[0.08] text-white/85 [@media(hover:hover)]:hover:bg-white/[0.14]")
+          ? "bg-white text-black shadow-[0_0_28px_rgba(255,255,255,0.7)] min-[681px]:bg-mw-primary min-[681px]:text-mw-on-primary"
+          : "bg-white/[0.08] text-white/85 [@media(hover:hover)]:hover:bg-white/[0.14] min-[681px]:bg-mw-surface-2 min-[681px]:text-mw-text-1 min-[681px]:[@media(hover:hover)]:hover:bg-mw-surface-3")
       }
     >
       <Wind className="size-3.5" strokeWidth={2.2} />

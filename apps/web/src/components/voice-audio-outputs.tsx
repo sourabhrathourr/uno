@@ -42,7 +42,7 @@ export function VoiceAudioOutputs({
       )}
       {(blockedPlayers.length > 0 ||
         Object.keys(visibleIssues).length > 0) && (
-        <div className="fixed top-16 right-3 z-[80] max-w-[calc(100vw-1.5rem)] rounded-xl border border-white/15 bg-neutral-950/95 px-3 py-2 text-sm text-white shadow-lg">
+        <div className="fixed top-16 right-3 z-[80] max-w-[calc(100vw-1.5rem)] rounded-xl border border-white/15 bg-neutral-950/95 px-3 py-2 text-sm text-white shadow-lg mweb:top-[calc(var(--mw-safe-top)+68px)] mweb:right-auto mweb:left-1/2 mweb:max-w-[calc(100vw-32px)] mweb:-translate-x-1/2 mweb:rounded-mw-lg mweb:border-0 mweb:bg-mw-surface-2 mweb:px-4 mweb:text-[14px] mweb:text-mw-text-1 mweb:shadow-mw-pop mweb:ring-1 mweb:ring-mw-hairline">
           {Object.entries(visibleIssues).map(([playerId, message]) => (
             <p key={playerId} role="status">
               {message}
@@ -51,7 +51,7 @@ export function VoiceAudioOutputs({
           {blockedPlayers.length > 0 && (
             <button
               type="button"
-              className="min-h-10 rounded-lg px-2 underline underline-offset-4"
+              className="min-h-10 rounded-lg px-2 underline underline-offset-4 mweb:my-1 mweb:min-h-11 mweb:w-full mweb:rounded-full mweb:bg-mw-surface-3 mweb:px-4 mweb:font-bold mweb:no-underline mweb:active:bg-mw-hairline-strong"
               onClick={() => {
                 // Keep play() inside the user gesture, including on Safari.
                 for (const audio of audioElements.current)
