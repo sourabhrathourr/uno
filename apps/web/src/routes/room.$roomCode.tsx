@@ -1,28 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router"
 import confetti from "canvas-confetti"
 import {
-  ArrowRight,
+  ArrowUp,
   Check,
-  Clipboard,
-  Clock,
-  Crown,
   Eye,
   GripVertical,
   ImageIcon,
   MessageCircle,
-  PanelRightClose,
-  Mic,
-  MicOff,
   Play,
   RotateCw,
   SendHorizontal,
   Smile,
   Sparkles,
   SportShoe,
-  Trophy,
-  UsersRound,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -30,7 +20,6 @@ import { createPortal } from "react-dom"
 import { useWebHaptics } from "web-haptics/react"
 
 import {
-  AVATAR_REACTION_EMOJIS,
   CHAT_EMOJIS,
   CHAT_PRESETS,
   playerInitials,
@@ -38,7 +27,6 @@ import {
   turnOrderFromSeating,
 } from "@workspace/game"
 import { Button } from "@workspace/ui/components/button"
-import { Checkbox } from "@workspace/ui/components/checkbox"
 import { UnoCard } from "@workspace/ui/components/uno-card"
 import type {
   Card,
@@ -63,6 +51,7 @@ import type {
 } from "@workspace/game"
 import type {
   CSSProperties,
+  KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
   ReactNode,
 } from "react"
@@ -71,10 +60,9 @@ import type { Options as ConfettiOptions } from "canvas-confetti"
 import type { GameSocket } from "@/lib/realtime"
 import type { RoomVoiceController } from "@/lib/use-room-voice"
 import type { ChatTray } from "@/components/use-channel-chat"
-import { PartyExperience } from "@/components/party-experience"
+import type { ChatSheetControl } from "@/mweb/table"
+import type { TableSheetTab } from "@/mweb/sheet"
 import { GifPicker } from "@/components/gif-picker"
-import { HowToPlayGuide } from "@/components/how-to-play-dialog"
-import { VoiceFilterPicker } from "@/components/voice-filter-picker"
 import {
   SupportConfirmDialog,
   SupportRequestInbox,
@@ -113,6 +101,22 @@ import {
   playWinnerSound,
 } from "@/lib/sound"
 import { useSoundSystem } from "@/lib/use-sound-system"
+import { avatarJoinFields } from "@/mweb/avatars/avatar-session"
+import { MobileWebSwitch } from "@/mweb/mobile-web-switch"
+import { MwebInviteJoin } from "@/mweb/invite/mweb-invite-join"
+import { DesktopInviteJoin } from "@/mweb/desktop/desktop-invite-join"
+import { DesktopLobby } from "@/mweb/desktop/desktop-lobby"
+import { MobileLobby } from "@/mweb/lobby"
+import { PlayerFace, useRoomFaces } from "@/mweb/avatars"
+import {
+  ChatChannelSwitch,
+  ChatEmptyState,
+  QuickEmojiRow,
+  QuickPhraseRow,
+  TableSheet,
+} from "@/mweb/sheet"
+import { MobileGameTable, mobileTableSeatPosition } from "@/mweb/table"
+import { DesktopGameTable, TableSidePanel } from "@/mweb/desktop"
 import { VoiceAudioOutputs } from "@/components/voice-audio-outputs"
 import { useRoomVoice } from "@/lib/use-room-voice"
 import {
@@ -120,21 +124,16 @@ import {
   useMusicPanel,
   useRoomMusic,
 } from "@/lib/room-music"
-import { MusicButton, RoomMusic } from "@/components/music-player"
+import { RoomMusic } from "@/components/music-player"
 import { DjRoomAudio } from "@/lib/dj/dj-room"
 import {
   canStageCardWithSelection,
   cardsInIdOrder,
   derivePlay,
 } from "@/lib/play-rules"
-import { LoungeButton, LoungeFrame } from "@/lounge/lounge-frame"
+import { LoungeFrame } from "@/lounge/lounge-frame"
 import { useLounge } from "@/lounge/lounge-store"
-import {
-  TOOLBAR_BUTTON,
-  TOOLBAR_BUTTON_OFF,
-  ToolbarDivider,
-  ToolbarGroup,
-} from "@/components/toolbar"
+import { TOOLBAR_BUTTON } from "@/components/toolbar"
 
 type ResponsiveCardSize = "sm" | "md"
 type DeckDrawFlightState = {
@@ -193,6 +192,8 @@ function RoomPage() {
   const voteKickSnapshotInitializedRef = useRef(false)
   useSoundSystem()
   const haptic = useWebHaptics()
+  // Mobile: one face per player, never repeated in the room, on every screen.
+  useRoomFaces(room?.players)
 
   const normalizedRoomCode = roomCode.toUpperCase()
   const isHost = room?.hostPlayerId === player?.id
@@ -316,6 +317,7 @@ function RoomPage() {
         code: normalizedRoomCode,
         playerName: cleanName,
         sessionId: getPlayerSessionId(),
+        ...avatarJoinFields(),
       },
       (result) => {
         joinInFlightRef.current = false
@@ -678,6 +680,7 @@ function RoomPage() {
         code: roomCode,
         playerName: cleanName,
         sessionId: getPlayerSessionId(),
+        ...avatarJoinFields(),
       },
       (result) => {
         joinInFlightRef.current = false
@@ -1070,16 +1073,37 @@ function RoomPage() {
 
   if (!player) {
     return (
-      <InviteJoinScreen
-        roomCode={normalizedRoomCode}
-        room={room}
-        playerName={playerName}
-        loadingPreview={loadingPreview}
-        joining={joining}
-        error={error}
-        onPlayerName={setPlayerName}
-        onJoin={() => joinRoom()}
-        onCopyInvite={copyInvite}
+      <MobileWebSwitch
+        desktop={() => (
+          <DesktopInviteJoin
+            roomCode={normalizedRoomCode}
+            room={room}
+            playerName={playerName}
+            loadingPreview={loadingPreview}
+            joining={joining}
+            error={error}
+            onPlayerName={setPlayerName}
+            onJoin={() => joinRoom()}
+            onCopyInvite={copyInvite}
+          />
+        )}
+        mobile={() => (
+          <MwebInviteJoin
+            roomCode={normalizedRoomCode}
+            room={room}
+            playerName={playerName}
+            loadingPreview={loadingPreview}
+            joining={joining}
+            error={error}
+            onPlayerName={setPlayerName}
+            onJoin={() => joinRoom()}
+            onCopyInvite={copyInvite}
+            avatarFallbacks={avatarsByPlayerId(
+              normalizedRoomCode,
+              room?.players ?? []
+            )}
+          />
+        )}
       />
     )
   }
@@ -1156,22 +1180,59 @@ function RoomPage() {
   }
 
   const lobby = (
-    <LobbyWaitingRoom
-      socket={socket}
-      room={room}
-      player={player}
-      roomCode={normalizedRoomCode}
-      connected={connected}
-      error={error}
-      isHost={isHost}
-      currentPlayerReady={Boolean(currentPlayer?.ready)}
-      onReady={setReady}
-      onStart={startGame}
-      onCopyInvite={copyInvite}
-      onSendChatMessage={sendChatMessage}
-      onStartVoteKick={startVoteKick}
-      onCastVoteKick={castVoteKick}
-      voice={voice}
+    <MobileWebSwitch
+      desktop={() => (
+        <LobbyWaitingRoom
+          socket={socket}
+          room={room}
+          player={player}
+          roomCode={normalizedRoomCode}
+          connected={connected}
+          error={error}
+          isHost={isHost}
+          currentPlayerReady={Boolean(currentPlayer?.ready)}
+          onReady={setReady}
+          onStart={startGame}
+          onCopyInvite={copyInvite}
+          onSendChatMessage={sendChatMessage}
+          onStartVoteKick={startVoteKick}
+          onCastVoteKick={castVoteKick}
+          voice={voice}
+        />
+      )}
+      mobile={() => (
+        <MobileLobby
+          room={room}
+          player={player}
+          roomCode={normalizedRoomCode}
+          connected={connected}
+          error={error}
+          isHost={isHost}
+          currentPlayerReady={Boolean(currentPlayer?.ready)}
+          onReady={setReady}
+          onStart={startGame}
+          onCopyInvite={copyInvite}
+          voice={voice}
+          fallbackAvatarFor={(id) =>
+            room ? avatarsByPlayerId(room.code, room.players).get(id) : undefined
+          }
+          renderChatSheet={(control) => (
+            <MobileChatSheet
+              socket={socket}
+              messages={room?.chatMessages ?? []}
+              players={room?.players ?? []}
+              selfPlayerId={player.id}
+              error={error ?? voice.error}
+              onSendMessage={sendChatMessage}
+              onStartVoteKick={startVoteKick}
+              onCastVoteKick={castVoteKick}
+              room={room}
+              sheet={control}
+              voice={voice}
+            />
+          )}
+        />
+      )}
     />
   )
 
@@ -1271,10 +1332,8 @@ function GameTable({
   const [shortcutGuideOpen, setShortcutGuideOpen] = useState(false)
   const [keyboardSelectionHint, setKeyboardSelectionHint] = useState(false)
   const [chatCollapsed, setChatCollapsed] = useState(readStoredChatCollapsed)
+  const [sideTab, setSideTab] = useState<TableSheetTab>("chat")
   const musicPanel = useMusicPanel()
-  // The music panel takes over the chat's slot, so a collapsed chat widens
-  // back out while music is open and the panel gets a usable column.
-  const chatSlotCollapsed = chatCollapsed && !musicPanel.open
   const [directionPulseKey, setDirectionPulseKey] = useState(0)
   const [directionPulseOn, setDirectionPulseOn] = useState(false)
 
@@ -1329,12 +1388,10 @@ function GameTable({
     playerId: string
     cardCount: number
   } | null>(null)
-  const phoneViewport = useMediaQuery("(max-width: 520px)")
   const narrowViewport = useMediaQuery("(max-width: 680px)")
   const shortViewport = useMediaQuery("(max-height: 760px)")
   const compactSurface = narrowViewport || shortViewport
   const haptic = useWebHaptics()
-  const tableCardSize: ResponsiveCardSize = compactSurface ? "sm" : "md"
   const handCardSize: ResponsiveCardSize = compactSurface ? "sm" : "md"
 
   const selectedCards = useMemo(
@@ -1429,7 +1486,7 @@ function GameTable({
   const orderedSeats = orderPlayersAroundSelf(room.players, player.id)
   const directionPulseSeats = orderedSeats.map((candidate, index) => {
     const seat = narrowViewport
-      ? mobileSeatPosition(index, orderedSeats.length)
+      ? mobileTableSeatPosition(index, orderedSeats.length)
       : tableSeatPosition(index, orderedSeats.length, compactSurface)
     return { playerId: candidate.id, left: seat.left, top: seat.top }
   })
@@ -1477,8 +1534,6 @@ function GameTable({
     pendingPlayedCardIds.length === 0 &&
     Boolean(playerGame?.canEndTurn) &&
     selectedCardIds.length === 0
-  const canUseEndTurnButton =
-    selectedCardIds.length > 0 ? canSubmitPlay : canPassTurn
   const localStagedCards =
     pendingPlayedCards.length > 0 ? pendingPlayedCards : selectedCards
   const localStagedPlayActive = Boolean(isMyTurn && localStagedCards.length > 0)
@@ -1905,6 +1960,7 @@ function GameTable({
         focusChat: () => {
           musicPanel.setOpen(false)
           setChatCollapsed(false)
+          setSideTab("chat")
           requestAnimationFrame(() =>
             [
               ...document.querySelectorAll<HTMLTextAreaElement>(
@@ -1960,28 +2016,556 @@ function GameTable({
     ]
   )
 
-  const tableStatusTitle =
-    gameFinished && firstWinner
-      ? `${firstWinner.name} won this match`
-      : isMyTurn
-        ? "Your turn"
-        : `${getPlayerName(room, game?.turnPlayerId)} is playing`
-  // Only the end-of-match call to action earns a second line. The discard
-  // count and the draw-stack rules were noise: the stack amount already sits
-  // on the seat it is aimed at.
-  const tableStatusDetail = gameFinished
-    ? "Start a new match with the same room and players."
-    : null
 
   if (narrowViewport) {
+    const mobileAvatarUrls = avatarsByPlayerId(room.code, room.players)
+    const stagedCount = tableStagedCards.length
+    const stagedLabel =
+      stagedCount === 0
+        ? ""
+        : tableStagedMode === "roulette"
+          ? `${tableStagedPlayerName ?? "Player"} picks up ${stagedCount}`
+          : tableStagedPlayerId === player.id
+            ? canEditTableStaged
+              ? "Tap a card to take it back"
+              : `You put up ${stagedCount}`
+            : `${tableStagedPlayerName ?? "Player"} put up ${stagedCount}`
+    const catchablePlayers = (playerGame?.catchablePlayerIds ?? [])
+      .map((id) => room.players.find((candidate) => candidate.id === id))
+      .filter((candidate): candidate is Player => Boolean(candidate))
+    const hasSupportInbox =
+      incomingSupportRequestCards.length > 0 || Boolean(outgoingSupportRequest)
+
     return (
-      <>
-        {shortcutGuideOpen && (
-          <ShortcutGuide onClose={() => setShortcutGuideOpen(false)} />
+      <MobileGameTable
+        room={room}
+        player={player}
+        playerGame={playerGame}
+        socket={socket}
+        voice={voice}
+        avatarFor={(playerId) => mobileAvatarUrls.get(playerId)}
+        orderedPlayers={orderedSeats}
+        tableDropRef={tableDropRef}
+        tableDragActive={tableDragActive}
+        cardDragging={Boolean(draggingCardId)}
+        isMyTurn={Boolean(isMyTurn)}
+        actionPending={actionPending}
+        turnPlayerName={
+          game?.turnPlayerId ? getPlayerName(room, game.turnPlayerId) : null
+        }
+        isSelfEliminated={isSelfEliminated}
+        spectatingPlayerId={spectatingPlayerId}
+        spectatablePlayerIds={spectatablePlayerIds}
+        onSpectatePlayer={requestSupportPlayer}
+        crownPlayerId={crownPlayerId}
+        gameFinished={gameFinished}
+        winnerName={firstWinner?.name ?? null}
+        canRestartGame={canRestartGame}
+        nextMatchOrganiserName={getPlayerName(room, nextMatchOrganiserId)}
+        onOpenNextMatch={() => setNextMatchPanelOpen(true)}
+        canDraw={
+          !actionPending &&
+          playerGame?.roomVersion === room.version &&
+          Boolean(playerGame?.canDraw) &&
+          !rouletteChoice
+        }
+        onDraw={handleDrawCard}
+        canDrawRoulette={canDrawRoulette}
+        rouletteColor={rouletteChoice?.color ?? null}
+        rouletteOtherName={
+          rouletteChoice && !canDrawRoulette ? rouletteTargetName : null
+        }
+        onDrawRoulette={handleDrawRouletteCard}
+        canTakeDrawPenalty={
+          !actionPending &&
+          playerGame?.roomVersion === room.version &&
+          Boolean(playerGame?.canTakeDrawPenalty)
+        }
+        drawStackAmount={drawStack?.amount ?? null}
+        onTakePenalty={handleTakePenalty}
+        stagedCards={tableStagedCards}
+        stagedLabel={stagedLabel}
+        stagedRoulette={tableStagedMode === "roulette"}
+        canEditStaged={canEditTableStaged}
+        onStagedCardClick={toggleSelected}
+        selectedCount={selectedCardIds.length}
+        canSubmit={canSubmitPlay}
+        canPassTurn={canPassTurn}
+        onEndTurnButton={handleEndTurnButton}
+        needsColor={needsColor}
+        chosenColor={chosenColor}
+        onChooseColor={setChosenColor}
+        canChooseRotate={canChooseRotate}
+        wantsRotate={wantsRotate}
+        onWantsRotate={setWantsRotate}
+        canChooseSwap={canChooseSwap}
+        wantsSwap={wantsSwap}
+        onWantsSwap={(checked) => {
+          setWantsSwap(checked)
+          if (!checked) setSwapWithPlayerId("")
+        }}
+        needsSwap={needsSwap}
+        swapWithPlayerId={swapWithPlayerId}
+        onSwapWith={setSwapWithPlayerId}
+        swapTargets={activeOpponents}
+        canDeclareUno={canDeclareUno}
+        declaredUno={declaredUno}
+        onDeclareUno={setDeclaredUno}
+        catchablePlayers={catchablePlayers}
+        onCatchUno={handleCatchUno}
+        onReact={(emoji) =>
+          onSendAvatarEmojiReaction({
+            body: emoji as SendAvatarEmojiReactionInput["body"],
+          })
+        }
+        onShowDirection={showDirectionPulse}
+        onTradeOpen={() => {
+          setSelectedCardIds([])
+          setPendingPlayedCardIds([])
+        }}
+        hand={
+          <FannedGameHand
+            cards={
+              isSelfEliminated
+                ? (visibleSupportView?.hand ?? [])
+                : (playerGame?.hand ?? [])
+            }
+            playableCardIds={
+              isSelfEliminated
+                ? (visibleSupportView?.playableCardIds ?? [])
+                : (playerGame?.playableCardIds ?? [])
+            }
+            selectedCardIds={
+              isSelfEliminated
+                ? game?.stagedPlay?.playerId === spectatingPlayerId
+                  ? game.stagedPlay.cards.map((card) => card.id)
+                  : []
+                : selectedCardIds
+            }
+            hiddenCardIds={isSelfEliminated ? [] : pendingPlayedCardIds}
+            isMyTurn={isSelfEliminated ? false : Boolean(isMyTurn)}
+            drawStack={isSelfEliminated ? null : drawStack}
+            onToggleCard={isSelfEliminated ? () => {} : toggleSelected}
+            onDragStart={isSelfEliminated ? () => {} : setDraggingCardId}
+            onDragMove={isSelfEliminated ? () => {} : updatePointerDragTarget}
+            onDragEnd={isSelfEliminated ? () => {} : finishPointerDrag}
+            onCancelDrag={() => {
+              setDraggingCardId(null)
+              setTableDragActive(false)
+            }}
+            cardSize="sm"
+          />
+        }
+        recap={
+          gameFinished && game?.matchRecap ? (
+            <MatchRecapPanel
+              recap={game.matchRecap}
+              players={room.players}
+              selfPlayerId={player.id}
+              compact
+            />
+          ) : null
+        }
+        supportDecision={
+          isSelfEliminated &&
+          game?.stagedPlay?.playerId === spectatingPlayerId ? (
+            <SupportDecisionPills stagedPlay={game.stagedPlay} room={room} />
+          ) : null
+        }
+        supportInbox={
+          hasSupportInbox ? (
+            <>
+              <SupportRequestInbox
+                requests={incomingSupportRequestCards}
+                onRespond={onRespondSupportRequest}
+              />
+              {outgoingSupportRequest && (
+                <p className="rounded-mw-md bg-mw-surface-2 px-4 py-3 text-[13px] text-mw-text-2">
+                  Waiting on{" "}
+                  {getPlayerName(
+                    room,
+                    outgoingSupportRequest.supportedPlayerId
+                  )}{" "}
+                  to approve your request.
+                </p>
+              )}
+            </>
+          ) : null
+        }
+        errorBanner={
+          <RoomErrorBanner
+            message={visibleError}
+            className="pointer-events-auto max-w-full rounded-mw-lg bg-mw-surface-2 px-4 py-2.5 text-center text-[13px] leading-5 text-mw-text-1 shadow-mw-pop ring-1 ring-mw-danger/40"
+          />
+        }
+        overlays={
+          <>
+            {celebratingWinner && (
+              <FirstPlaceCelebration playerName={celebratingWinner.name} />
+            )}
+            {rouletteFly && (
+              <RouletteFlyToHand
+                key={rouletteFly.sessionId}
+                cards={rouletteFly.cards}
+                targetPlayerId={rouletteFly.targetPlayerId}
+                isSelfTarget={rouletteFly.targetPlayerId === player.id}
+                startDelayMs={520}
+                onFlightStart={() =>
+                  setRouletteConsumedKey(rouletteFly.sessionId)
+                }
+                onDone={() => {
+                  setRouletteConsumedKey(rouletteFly.sessionId)
+                  setRouletteFly(null)
+                }}
+              />
+            )}
+            {deckDrawFlights.map((flight) => (
+              <DeckDrawFlight
+                key={flight.id}
+                targetPlayerId={flight.targetPlayerId}
+                cardCount={flight.cardCount}
+                onDone={() =>
+                  setDeckDrawFlights((current) =>
+                    current.filter((candidate) => candidate.id !== flight.id)
+                  )
+                }
+              />
+            ))}
+          </>
+        }
+        tableOverlay={
+          directionPulseOn ? (
+            <DirectionPulse
+              key={directionPulseKey}
+              seats={directionPulseSeats}
+              direction={game?.direction ?? 1}
+              onDone={() => setDirectionPulseOn(false)}
+            />
+          ) : null
+        }
+        dialogs={
+          <>
+            {shortcutGuideOpen && (
+              <ShortcutGuide onClose={() => setShortcutGuideOpen(false)} />
+            )}
+            {pendingSupportPlayer && (
+              <SupportConfirmDialog
+                playerName={pendingSupportPlayer.name}
+                needsApproval={pendingSupportNeedsApproval}
+                asSheet
+                onCancel={() => setPendingSupportPlayerId(null)}
+                onConfirm={() => {
+                  if (pendingSupportNeedsApproval) {
+                    onRequestSupport(pendingSupportPlayer.id)
+                  } else {
+                    onSupportPlayer(pendingSupportPlayer.id)
+                  }
+                  setPendingSupportPlayerId(null)
+                }}
+              />
+            )}
+            {nextMatchPanelOpen && gameFinished && isNextMatchOrganiser && (
+              <NextMatchPanel
+                room={room}
+                selfPlayerId={player.id}
+                crownPlayerId={crownPlayerId}
+                asSheet
+                onSetSeatOrder={onSetSeatOrder}
+                onStart={() => {
+                  setNextMatchPanelOpen(false)
+                  onRestartGame()
+                }}
+                onClose={() => setNextMatchPanelOpen(false)}
+              />
+            )}
+          </>
+        }
+        renderChatSheet={(control) => (
+          <MobileChatSheet
+            socket={socket}
+            messages={room.chatMessages}
+            squadMessages={playerSocial?.squadChatMessages}
+            squadPlayerId={playerSocial?.squadPlayerId}
+            players={room.players}
+            squadMemberIds={squadMemberIdsFor(
+              room,
+              playerSocial?.squadPlayerId
+            )}
+            selfPlayerId={player.id}
+            error={error}
+            onSendMessage={onSendChatMessage}
+            onStartVoteKick={onStartVoteKick}
+            onCastVoteKick={onCastVoteKick}
+            onKickSupporter={onKickSupporter}
+            room={room}
+            sheet={control}
+            voice={voice}
+          />
         )}
-        <main className="h-dvh overflow-hidden bg-[#070604] text-white antialiased">
+      />
+    )
+  }
+
+  const desktopAvatarUrls = avatarsByPlayerId(room.code, room.players)
+  const desktopStagedCount = tableStagedCards.length
+  const desktopCatchable = (playerGame?.catchablePlayerIds ?? [])
+    .map((id) => room.players.find((candidate) => candidate.id === id))
+    .filter((candidate): candidate is Player => Boolean(candidate))
+  const desktopSupportInbox =
+    incomingSupportRequestCards.length > 0 || Boolean(outgoingSupportRequest)
+
+  return (
+    <DesktopGameTable
+      room={room}
+      player={player}
+      playerGame={playerGame}
+      socket={socket}
+      voice={voice}
+      avatarFor={(playerId) => desktopAvatarUrls.get(playerId)}
+      orderedPlayers={orderedSeats}
+      tableDropRef={tableDropRef}
+      tableDragActive={tableDragActive}
+      cardDragging={Boolean(draggingCardId)}
+      isMyTurn={Boolean(isMyTurn)}
+      actionPending={actionPending}
+      turnPlayerName={
+        game?.turnPlayerId ? getPlayerName(room, game.turnPlayerId) : null
+      }
+      isSelfEliminated={isSelfEliminated}
+      spectatingPlayerId={spectatingPlayerId}
+      spectatablePlayerIds={spectatablePlayerIds}
+      onSpectatePlayer={requestSupportPlayer}
+      crownPlayerId={crownPlayerId}
+      gameFinished={gameFinished}
+      winnerName={firstWinner?.name ?? null}
+      canRestartGame={canRestartGame}
+      nextMatchOrganiserName={getPlayerName(room, nextMatchOrganiserId)}
+      onOpenNextMatch={() => setNextMatchPanelOpen(true)}
+      canDraw={
+        !actionPending &&
+        playerGame?.roomVersion === room.version &&
+        Boolean(playerGame?.canDraw) &&
+        !rouletteChoice
+      }
+      onDraw={handleDrawCard}
+      canDrawRoulette={canDrawRoulette}
+      rouletteColor={rouletteChoice?.color ?? null}
+      rouletteOtherName={
+        rouletteChoice && !canDrawRoulette ? rouletteTargetName : null
+      }
+      onDrawRoulette={handleDrawRouletteCard}
+      canTakeDrawPenalty={
+        !actionPending &&
+        playerGame?.roomVersion === room.version &&
+        Boolean(playerGame?.canTakeDrawPenalty)
+      }
+      drawStackAmount={drawStack?.amount ?? null}
+      onTakePenalty={handleTakePenalty}
+      stagedCards={tableStagedCards}
+      stagedLabel={
+        desktopStagedCount === 0
+          ? ""
+          : tableStagedMode === "roulette"
+            ? `${tableStagedPlayerName ?? "Player"} picks up ${desktopStagedCount}`
+            : tableStagedPlayerId === player.id
+              ? canEditTableStaged
+                ? "Click a card to take it back"
+                : `You put up ${desktopStagedCount}`
+              : `${tableStagedPlayerName ?? "Player"} put up ${desktopStagedCount}`
+      }
+      stagedRoulette={tableStagedMode === "roulette"}
+      canEditStaged={canEditTableStaged}
+      onStagedCardClick={toggleSelected}
+      selectedCount={selectedCardIds.length}
+      canSubmit={canSubmitPlay}
+      canPassTurn={canPassTurn}
+      onEndTurnButton={handleEndTurnButton}
+      needsColor={needsColor}
+      chosenColor={chosenColor}
+      onChooseColor={setChosenColor}
+      canChooseRotate={canChooseRotate}
+      wantsRotate={wantsRotate}
+      onWantsRotate={setWantsRotate}
+      canChooseSwap={canChooseSwap}
+      wantsSwap={wantsSwap}
+      onWantsSwap={(checked) => {
+        setWantsSwap(checked)
+        if (!checked) setSwapWithPlayerId("")
+      }}
+      needsSwap={needsSwap}
+      swapWithPlayerId={swapWithPlayerId}
+      onSwapWith={setSwapWithPlayerId}
+      swapTargets={activeOpponents}
+      canDeclareUno={canDeclareUno}
+      declaredUno={declaredUno}
+      onDeclareUno={setDeclaredUno}
+      catchablePlayers={desktopCatchable}
+      onCatchUno={handleCatchUno}
+      onReact={(emoji) =>
+        onSendAvatarEmojiReaction({
+          body: emoji as SendAvatarEmojiReactionInput["body"],
+        })
+      }
+      onShowDirection={showDirectionPulse}
+      onTradeOpen={() => {
+        setSelectedCardIds([])
+        setPendingPlayedCardIds([])
+      }}
+      onCopyInvite={onCopyInvite}
+      lastMove={<MatchEventFeed room={room} selfPlayerId={player.id} />}
+      shortcutHints={
+        isSelfEliminated ? null : (
+          <div className="pointer-events-auto flex items-center gap-2 text-[12px] leading-5 font-medium text-mw-text-3">
+            <span>
+              <kbd className="font-mw font-bold text-mw-text-2">D</kbd>{" "}
+              {playerGame?.canTakeDrawPenalty ? "take" : "draw"}
+            </span>
+            <span>
+              <kbd className="font-mw font-bold text-mw-text-2">Enter</kbd>{" "}
+              {canPassTurn ? "pass" : "play"}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShortcutGuideOpen(true)}
+              className="grid size-6 place-items-center rounded-full bg-mw-surface-2 text-[12px] font-bold text-mw-text-2 transition-colors outline-none hover:bg-mw-surface-3 hover:text-mw-text-1 focus-visible:ring-2 focus-visible:ring-white/30"
+              aria-label="Show keyboard shortcuts"
+              aria-keyshortcuts="Shift+/"
+              title="Keyboard shortcuts (?)"
+            >
+              ?
+            </button>
+            <span
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              className={
+                keyboardSelectionHint
+                  ? "absolute right-0 bottom-full mb-1 text-[12px] whitespace-nowrap text-mw-yellow"
+                  : "sr-only"
+              }
+            >
+              {keyboardSelectionHint && "Can’t add this card to this play"}
+            </span>
+          </div>
+        )
+      }
+      renderTableOverlay={(seats) =>
+        directionPulseOn ? (
+          <DirectionPulse
+            key={directionPulseKey}
+            seats={seats}
+            direction={game?.direction ?? 1}
+            onDone={() => setDirectionPulseOn(false)}
+          />
+        ) : null
+      }
+      sideTab={sideTab}
+      onSideTabChange={setSideTab}
+      sideCollapsed={chatCollapsed}
+      onSideCollapsedChange={(collapsed) => {
+        writeStoredChatCollapsed(collapsed)
+        setChatCollapsed(collapsed)
+      }}
+      renderSidePanel={(control) => (
+        <DesktopChatColumn
+          socket={socket}
+          messages={room.chatMessages}
+          squadMessages={playerSocial?.squadChatMessages}
+          squadPlayerId={playerSocial?.squadPlayerId}
+          players={room.players}
+          squadMemberIds={squadMemberIdsFor(room, playerSocial?.squadPlayerId)}
+          selfPlayerId={player.id}
+          error={error}
+          onSendMessage={onSendChatMessage}
+          onStartVoteKick={onStartVoteKick}
+          onCastVoteKick={onCastVoteKick}
+          onKickSupporter={onKickSupporter}
+          room={room}
+          voice={voice}
+          tab={control.tab}
+          onTabChange={control.onTabChange}
+          collapsed={control.collapsed}
+          onCollapsedChange={control.onCollapsedChange}
+          floating={control.floating}
+        />
+      )}
+      hand={
+        <FannedGameHand
+          cards={
+            isSelfEliminated
+              ? (visibleSupportView?.hand ?? [])
+              : (playerGame?.hand ?? [])
+          }
+          playableCardIds={
+            isSelfEliminated
+              ? (visibleSupportView?.playableCardIds ?? [])
+              : (playerGame?.playableCardIds ?? [])
+          }
+          selectedCardIds={
+            isSelfEliminated
+              ? game?.stagedPlay?.playerId === spectatingPlayerId
+                ? game.stagedPlay.cards.map((card) => card.id)
+                : []
+              : selectedCardIds
+          }
+          hiddenCardIds={isSelfEliminated ? [] : pendingPlayedCardIds}
+          isMyTurn={isSelfEliminated ? false : Boolean(isMyTurn)}
+          drawStack={isSelfEliminated ? null : drawStack}
+          onToggleCard={isSelfEliminated ? () => {} : toggleSelected}
+          onDragStart={isSelfEliminated ? () => {} : setDraggingCardId}
+          onDragMove={isSelfEliminated ? () => {} : updatePointerDragTarget}
+          onDragEnd={isSelfEliminated ? () => {} : finishPointerDrag}
+          onCancelDrag={() => {
+            setDraggingCardId(null)
+            setTableDragActive(false)
+          }}
+          cardSize={handCardSize}
+        />
+      }
+      recap={
+        gameFinished && game?.matchRecap ? (
+          <MatchRecapPanel
+            recap={game.matchRecap}
+            players={room.players}
+            selfPlayerId={player.id}
+          />
+        ) : null
+      }
+      supportDecision={
+        isSelfEliminated && game?.stagedPlay?.playerId === spectatingPlayerId ? (
+          <SupportDecisionPills stagedPlay={game.stagedPlay} room={room} />
+        ) : null
+      }
+      supportInbox={
+        desktopSupportInbox ? (
+          <>
+            <SupportRequestInbox
+              requests={incomingSupportRequestCards}
+              onRespond={onRespondSupportRequest}
+            />
+            {outgoingSupportRequest && (
+              <p className="rounded-mw-md bg-mw-surface-2 px-4 py-3 text-[14px] text-mw-text-2 shadow-mw-pop">
+                Waiting on{" "}
+                {getPlayerName(room, outgoingSupportRequest.supportedPlayerId)}{" "}
+                to approve your request.
+              </p>
+            )}
+          </>
+        ) : null
+      }
+      errorBanner={
+        <RoomErrorBanner
+          message={visibleError}
+          className="pointer-events-auto max-w-[480px] rounded-mw-lg bg-mw-surface-2 px-4 py-2.5 text-center text-[14px] leading-5 text-mw-text-1 shadow-mw-pop ring-1 ring-mw-danger/40"
+        />
+      }
+      overlays={
+        <>
           {celebratingWinner && (
-            <FirstPlaceCelebration playerName={celebratingWinner.name} />
+            <FirstPlaceCelebration
+              playerName={celebratingWinner.name}
+              player={celebratingWinner}
+            />
           )}
           {rouletteFly && (
             <RouletteFlyToHand
@@ -2011,949 +2595,44 @@ function GameTable({
               }
             />
           ))}
-
-          <div
-            className={
-              "mx-auto flex h-full min-h-0 w-full max-w-[680px] flex-col px-2 " +
-              (phoneViewport ? "gap-1.5 py-1.5" : "gap-2 py-2")
-            }
-          >
-            <header
-              className={
-                "flex shrink-0 items-center justify-between gap-2 border border-white/10 bg-white/[0.035] px-3 shadow-[0_14px_42px_rgba(0,0,0,0.28)] " +
-                (phoneViewport
-                  ? "rounded-[1.15rem] py-1.5"
-                  : "rounded-2xl py-2")
-              }
-            >
-              <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                <LastMoveAvatar
-                  room={room}
-                  playerId={
-                    room.game?.events[room.game.events.length - 1]?.playerId
-                  }
-                  size="size-5"
-                />
-                <p className="min-w-0 flex-1 truncate text-[10px] leading-4 font-medium text-white/62">
-                  {room.game?.events[room.game.events.length - 1]?.message ??
-                    ""}
-                </p>
-              </div>
-              <ToolbarGroup>
-                <VoiceToggleButton voice={voice} />
-                <MusicButton />
-                <LoungeButton />
-                <MobileChatSheet
-                  socket={socket}
-                  messages={room.chatMessages}
-                  squadMessages={playerSocial?.squadChatMessages}
-                  squadPlayerId={playerSocial?.squadPlayerId}
-                  players={room.players}
-                  squadMemberIds={squadMemberIdsFor(
-                    room,
-                    playerSocial?.squadPlayerId
-                  )}
-                  selfPlayerId={player.id}
-                  error={error}
-                  onSendMessage={onSendChatMessage}
-                  onStartVoteKick={onStartVoteKick}
-                  onCastVoteKick={onCastVoteKick}
-                  onKickSupporter={onKickSupporter}
-                  room={room}
-                />
-              </ToolbarGroup>
-            </header>
-
-            <div
-              ref={tableDropRef}
-              data-table-surface="true"
-              className="flex min-h-0 flex-1 flex-col gap-1.5"
-            >
-              <section
-                style={{
-                  backgroundImage:
-                    "linear-gradient(135deg, rgba(255,255,255,0.09), rgba(255,255,255,0) 18%, rgba(0,0,0,0.18) 62%), repeating-linear-gradient(92deg, rgba(255,255,255,0.035) 0 10px, rgba(0,0,0,0.05) 10px 22px), linear-gradient(90deg, #5a341d, #7a4829 38%, #4b2917)",
-                }}
-                className={
-                  "relative isolate min-h-0 flex-1 overflow-hidden border shadow-[0_26px_70px_rgba(0,0,0,0.46)] transition-[border-color,box-shadow] " +
-                  (phoneViewport
-                    ? "rounded-[1.15rem] p-1.5"
-                    : "rounded-[1.35rem] p-2") +
-                  " " +
-                  (tableDragActive
-                    ? "border-white/35 shadow-[0_26px_70px_rgba(0,0,0,0.46),inset_0_0_0_2px_rgba(255,255,255,0.16)]"
-                    : draggingCardId
-                      ? "border-white/22"
-                      : "border-white/12")
+        </>
+      }
+      dialogs={
+        <>
+          {shortcutGuideOpen && (
+            <ShortcutGuide onClose={() => setShortcutGuideOpen(false)} />
+          )}
+          {pendingSupportPlayer && (
+            <SupportConfirmDialog
+              playerName={pendingSupportPlayer.name}
+              needsApproval={pendingSupportNeedsApproval}
+              onCancel={() => setPendingSupportPlayerId(null)}
+              onConfirm={() => {
+                if (pendingSupportNeedsApproval) {
+                  onRequestSupport(pendingSupportPlayer.id)
+                } else {
+                  onSupportPlayer(pendingSupportPlayer.id)
                 }
-              >
-                <div className="pointer-events-none absolute inset-0 rounded-[1.35rem] bg-black/[0.08] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.32),inset_0_0_0_2px_rgba(255,255,255,0.045),inset_0_24px_80px_rgba(0,0,0,0.32)]" />
-
-                {directionPulseOn && (
-                  <DirectionPulse
-                    key={directionPulseKey}
-                    seats={directionPulseSeats}
-                    direction={game?.direction ?? 1}
-                    onDone={() => setDirectionPulseOn(false)}
-                  />
-                )}
-
-                <MobileSeatingRing
-                  room={room}
-                  game={game}
-                  selfPlayerId={player.id}
-                  crownPlayerId={crownPlayerId}
-                  voiceStates={voice.voiceStates}
-                  canTakeDrawPenalty={
-                    !actionPending &&
-                    playerGame?.roomVersion === room.version &&
-                    Boolean(playerGame?.canTakeDrawPenalty)
-                  }
-                  onTakeDrawPenalty={handleTakePenalty}
-                  spectatingPlayerId={spectatingPlayerId}
-                  supportCandidatePlayerIds={spectatablePlayerIds}
-                  onSpectatePlayer={requestSupportPlayer}
-                />
-
-                <div className="relative z-10 flex h-full min-h-0 flex-col">
-                  <div className="flex shrink-0 items-center justify-between gap-2">
-                    <p className="min-w-0 flex-1 truncate text-[13px] font-semibold text-white">
-                      {tableStatusTitle}
-                    </p>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <PartyExperience
-                        asSheet
-                        room={room}
-                        playerId={player.id}
-                        playerGame={playerGame}
-                        socket={socket}
-                        onOpen={() => {
-                          setSelectedCardIds([])
-                          setPendingPlayedCardIds([])
-                        }}
-                      />
-                      <DirectionPill
-                        direction={game?.direction ?? 1}
-                        compact
-                        onPreview={showDirectionPulse}
-                      />
-                      <ColorPill color={game?.currentColor ?? "red"} />
-                      {gameFinished &&
-                        (canRestartGame ? (
-                          <Button
-                            type="button"
-                            size="xs"
-                            onClick={() => setNextMatchPanelOpen(true)}
-                            className="h-7 rounded-full bg-white px-2 text-[11px] font-semibold text-neutral-950 hover:bg-white/85"
-                          >
-                            <Crown className="mr-1 size-3" strokeWidth={2.2} />
-                            Set up
-                          </Button>
-                        ) : (
-                          <span
-                            className="inline-flex h-7 items-center gap-1 rounded-full border border-amber-200/25 bg-amber-300/10 px-2 text-[10px] text-amber-50/80"
-                            title={`${getPlayerName(room, nextMatchOrganiserId)} starts the next match`}
-                          >
-                            <Crown className="size-3" strokeWidth={2.2} />
-                            {getPlayerName(room, nextMatchOrganiserId)}
-                          </span>
-                        ))}
-                    </div>
-                  </div>
-
-                  {((drawStack && playerGame?.canTakeDrawPenalty) ||
-                    (rouletteChoice && !canDrawRoulette)) && (
-                    <div className="mt-2 flex shrink-0 flex-wrap items-center gap-1.5">
-                      {/* The stack rules read as jargon; the amount already
-                          shows on the seat it is pointed at. All that is kept
-                          here is the way to actually take it. */}
-                      {drawStack && playerGame?.canTakeDrawPenalty && (
-                        <Button
-                          type="button"
-                          size="xs"
-                          onClick={handleTakePenalty}
-                          className="h-7 rounded-full bg-white px-3 text-[11px] font-semibold text-neutral-950 hover:bg-white/85"
-                        >
-                          Take +{drawStack.amount}
-                        </Button>
-                      )}
-                      {rouletteChoice && !canDrawRoulette && (
-                        <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/20 bg-amber-300/12 px-2.5 py-1 text-[11px] text-amber-50 shadow-[0_10px_24px_rgba(0,0,0,0.22)] backdrop-blur-md">
-                          <span className="truncate">
-                            {rouletteTargetName} draws until{" "}
-                            {rouletteChoice.color}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="flex min-h-0 flex-1 items-center justify-center py-2">
-                    <div className="flex w-full max-w-[336px] flex-col items-center justify-center">
-                      <div
-                        className={
-                          "flex items-start justify-center " +
-                          (phoneViewport ? "gap-3" : "gap-4")
-                        }
-                      >
-                        <DeckStack
-                          canDraw={
-                            !actionPending &&
-                            playerGame?.roomVersion === room.version &&
-                            Boolean(playerGame?.canDraw)
-                          }
-                          alreadyDrawn={Boolean(playerGame?.canEndTurn)}
-                          drawPileCount={game?.drawPileCount ?? 0}
-                          size="sm"
-                          dense={phoneViewport}
-                          onDraw={handleDrawCard}
-                          rouletteMode={canDrawRoulette}
-                          rouletteColor={rouletteChoice?.color ?? null}
-                          onDrawRoulette={handleDrawRouletteCard}
-                        />
-                        <DiscardStack
-                          card={game?.topDiscard ?? null}
-                          size="sm"
-                          dense={phoneViewport}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              <TableStagedPlay
-                cards={tableStagedCards}
-                playerName={tableStagedPlayerName}
-                mode={tableStagedMode}
-                dense
-                surface="tray"
-                targetColor={
-                  rouletteChoice?.color ??
-                  (game?.stagedPlay?.kind === "roulette"
-                    ? game.currentColor
-                    : null)
-                }
-                canEdit={canEditTableStaged}
-                onCardClick={toggleSelected}
-              />
-            </div>
-
-            <RoomErrorBanner
-              message={visibleError}
-              className="shrink-0 rounded-xl border border-red-400/20 bg-red-500/12 px-3 py-2 text-xs text-red-100 shadow-[0_14px_34px_rgba(0,0,0,0.26)] backdrop-blur-md"
+                setPendingSupportPlayerId(null)
+              }}
             />
-            {(incomingSupportRequestCards.length > 0 ||
-              outgoingSupportRequest ||
-              Boolean(playerGame?.catchablePlayerIds.length)) && (
-              <div className="shrink-0 space-y-1">
-                <SupportRequestInbox
-                  requests={incomingSupportRequestCards}
-                  onRespond={onRespondSupportRequest}
-                />
-                {outgoingSupportRequest && (
-                  <p className="rounded-xl border border-amber-200/20 bg-amber-300/10 px-3 py-2 text-xs text-amber-50/85 backdrop-blur-md">
-                    Waiting on{" "}
-                    {getPlayerName(
-                      room,
-                      outgoingSupportRequest.supportedPlayerId
-                    )}{" "}
-                    to approve your request.
-                  </p>
-                )}
-                {playerGame?.catchablePlayerIds.length ? (
-                  <div className="flex gap-2 overflow-x-auto rounded-xl border border-yellow-300/20 bg-yellow-300/10 p-2 backdrop-blur-md">
-                    {playerGame.catchablePlayerIds.map((targetPlayerId) => (
-                      <Button
-                        key={targetPlayerId}
-                        type="button"
-                        size="xs"
-                        onClick={() => handleCatchUno(targetPlayerId)}
-                        className="shrink-0 bg-yellow-100 text-yellow-950 hover:bg-yellow-50"
-                      >
-                        Catch {getPlayerName(room, targetPlayerId)}
-                      </Button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            )}
-
-            <section
-              data-self-hand="true"
-              className="flex h-[clamp(174px,30dvh,230px)] shrink-0 flex-col overflow-hidden rounded-2xl border border-white/10 bg-black/40 p-2 shadow-[0_18px_54px_rgba(0,0,0,0.28)]"
-            >
-              {/* One row: reactions on the left, turn actions on the right. */}
-              <div className="flex shrink-0 items-center justify-between gap-2">
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  {!needsColor && !isSelfEliminated ? (
-                    <AvatarEmojiReactionBar
-                      game={game}
-                      onReact={onSendAvatarEmojiReaction}
-                      compact
-                      inline
-                    />
-                  ) : null}
-                  {isSelfEliminated && (
-                    <p className="truncate text-[11px] text-white/42">
-                      {spectatingPlayerId
-                        ? "🙌 Supporting"
-                        : "Tap an active player to spectate."}
-                    </p>
-                  )}
-                </div>
-                {!isSelfEliminated && (
-                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                    {canChooseRotate && (
-                      <GameOptionCheckbox
-                        checked={wantsRotate}
-                        onCheckedChange={setWantsRotate}
-                      >
-                        Cycle
-                      </GameOptionCheckbox>
-                    )}
-                    {canChooseSwap && (
-                      <GameOptionCheckbox
-                        checked={wantsSwap}
-                        onCheckedChange={(checked) => {
-                          setWantsSwap(checked)
-                          if (!checked) setSwapWithPlayerId("")
-                        }}
-                      >
-                        Swap
-                      </GameOptionCheckbox>
-                    )}
-                    {needsColor && (
-                      <ColorPicker
-                        value={chosenColor}
-                        required={!chosenColor}
-                        onChange={setChosenColor}
-                      />
-                    )}
-                    <GameOptionCheckbox
-                      checked={declaredUno && canDeclareUno}
-                      disabled={!canDeclareUno}
-                      onCheckedChange={setDeclaredUno}
-                    >
-                      UNO
-                    </GameOptionCheckbox>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={!canUseEndTurnButton}
-                      aria-busy={actionPending}
-                      aria-keyshortcuts="Enter"
-                      title="Enter: submit selected cards or pass after drawing"
-                      onClick={handleEndTurnButton}
-                      className="h-8 bg-white px-3 text-neutral-950 hover:bg-white/85"
-                    >
-                      {actionPending
-                        ? "Sending…"
-                        : canPassTurn
-                          ? "Pass"
-                          : "End"}
-                    </Button>
-                  </div>
-                )}
-              </div>
-
-              {isSelfEliminated &&
-                game?.stagedPlay?.playerId === spectatingPlayerId && (
-                  <SupportDecisionPills
-                    stagedPlay={game.stagedPlay}
-                    room={room}
-                  />
-                )}
-
-              {gameFinished && game?.matchRecap && (
-                <MatchRecapPanel
-                  recap={game.matchRecap}
-                  players={room.players}
-                  selfPlayerId={player.id}
-                  compact
-                />
-              )}
-
-              {!isSelfEliminated && needsSwap && (
-                <select
-                  value={swapWithPlayerId}
-                  onChange={(event) => setSwapWithPlayerId(event.target.value)}
-                  className="mt-2 h-8 rounded-lg border border-white/10 bg-neutral-950 px-2 text-sm text-white outline-none"
-                >
-                  <option value="">Swap with...</option>
-                  {activeOpponents.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {candidate.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              <FannedGameHand
-                hidden={Boolean(gameFinished && game?.matchRecap)}
-                cards={
-                  isSelfEliminated
-                    ? (visibleSupportView?.hand ?? [])
-                    : (playerGame?.hand ?? [])
-                }
-                playableCardIds={
-                  isSelfEliminated
-                    ? (visibleSupportView?.playableCardIds ?? [])
-                    : (playerGame?.playableCardIds ?? [])
-                }
-                selectedCardIds={
-                  isSelfEliminated
-                    ? game?.stagedPlay?.playerId === spectatingPlayerId
-                      ? game.stagedPlay.cards.map((card) => card.id)
-                      : []
-                    : selectedCardIds
-                }
-                hiddenCardIds={isSelfEliminated ? [] : pendingPlayedCardIds}
-                isMyTurn={isSelfEliminated ? false : Boolean(isMyTurn)}
-                drawStack={isSelfEliminated ? null : drawStack}
-                onToggleCard={isSelfEliminated ? () => {} : toggleSelected}
-                onDragStart={isSelfEliminated ? () => {} : setDraggingCardId}
-                onDragMove={
-                  isSelfEliminated ? () => {} : updatePointerDragTarget
-                }
-                onDragEnd={isSelfEliminated ? () => {} : finishPointerDrag}
-                onCancelDrag={() => {
-                  setDraggingCardId(null)
-                  setTableDragActive(false)
-                }}
-                cardSize="sm"
-              />
-            </section>
-          </div>
-        </main>
-        {pendingSupportPlayer && (
-          <SupportConfirmDialog
-            playerName={pendingSupportPlayer.name}
-            needsApproval={pendingSupportNeedsApproval}
-            asSheet
-            onCancel={() => setPendingSupportPlayerId(null)}
-            onConfirm={() => {
-              if (pendingSupportNeedsApproval) {
-                onRequestSupport(pendingSupportPlayer.id)
-              } else {
-                onSupportPlayer(pendingSupportPlayer.id)
-              }
-              setPendingSupportPlayerId(null)
-            }}
-          />
-        )}
-        {nextMatchPanelOpen && gameFinished && isNextMatchOrganiser && (
-          <NextMatchPanel
-            room={room}
-            selfPlayerId={player.id}
-            crownPlayerId={crownPlayerId}
-            asSheet
-            onSetSeatOrder={onSetSeatOrder}
-            onStart={() => {
-              setNextMatchPanelOpen(false)
-              onRestartGame()
-            }}
-            onClose={() => setNextMatchPanelOpen(false)}
-          />
-        )}
-      </>
-    )
-  }
-
-  return (
-    <>
-      {shortcutGuideOpen && (
-        <ShortcutGuide onClose={() => setShortcutGuideOpen(false)} />
-      )}
-      <main className="h-dvh overflow-hidden bg-[#070604] text-white antialiased">
-        {celebratingWinner && (
-          <FirstPlaceCelebration playerName={celebratingWinner.name} />
-        )}
-        {rouletteFly && (
-          <RouletteFlyToHand
-            key={rouletteFly.sessionId}
-            cards={rouletteFly.cards}
-            targetPlayerId={rouletteFly.targetPlayerId}
-            isSelfTarget={rouletteFly.targetPlayerId === player.id}
-            startDelayMs={520}
-            onFlightStart={() => setRouletteConsumedKey(rouletteFly.sessionId)}
-            onDone={() => {
-              setRouletteConsumedKey(rouletteFly.sessionId)
-              setRouletteFly(null)
-            }}
-          />
-        )}
-        {deckDrawFlights.map((flight) => (
-          <DeckDrawFlight
-            key={flight.id}
-            targetPlayerId={flight.targetPlayerId}
-            cardCount={flight.cardCount}
-            onDone={() =>
-              setDeckDrawFlights((current) =>
-                current.filter((candidate) => candidate.id !== flight.id)
-              )
-            }
-          />
-        ))}
-        <div className="mx-auto flex h-full min-h-0 w-full max-w-[1500px] flex-col gap-2 px-2 py-2 sm:gap-3 sm:px-4 sm:py-3 lg:px-8">
-          {/* Mid-match the header carries the last move and nothing else the
-              player has to read: the room code lives in the URL and behind
-              Copy invite, and connection state already shows on the seats. */}
-          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 pb-2 sm:pb-3">
-            <MatchEventFeed room={room} selfPlayerId={player.id} />
-            <ToolbarGroup className="ml-auto">
-              <VoiceToggleButton voice={voice} />
-              <MusicButton />
-              <LoungeButton />
-              <ToolbarDivider />
-              <CopyInviteButton iconOnly toolbar onCopy={onCopyInvite} />
-              <HowToPlayGuide />
-            </ToolbarGroup>
-          </header>
-
-          {/* Collapsing the chat hands its width back to the table, which is
-              the part that actually needs the room. */}
-          <section
-            className={
-              "grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-2 overflow-hidden xl:grid-rows-none " +
-              (chatSlotCollapsed
-                ? "lg:grid-rows-[minmax(0,1fr)_52px] xl:grid-cols-[minmax(0,1fr)_52px]"
-                : "lg:grid-rows-[minmax(0,1fr)_220px] xl:grid-cols-[minmax(0,1fr)_310px]")
-            }
-          >
-            <div className="relative grid min-h-0 grid-rows-[minmax(0,1fr)_clamp(188px,30dvh,300px)] gap-2 overflow-hidden sm:grid-rows-[minmax(0,1fr)_clamp(220px,30dvh,330px)] lg:gap-3">
-              <div
-                ref={tableDropRef}
-                data-table-surface="true"
-                style={{
-                  backgroundImage:
-                    "linear-gradient(135deg, rgba(255,255,255,0.09), rgba(255,255,255,0) 18%, rgba(0,0,0,0.18) 62%), repeating-linear-gradient(92deg, rgba(255,255,255,0.035) 0 10px, rgba(0,0,0,0.05) 10px 22px), linear-gradient(90deg, #5a341d, #7a4829 38%, #4b2917)",
-                }}
-                className={
-                  "relative isolate min-h-0 overflow-visible rounded-2xl border p-2 shadow-[0_30px_90px_rgba(0,0,0,0.5)] transition-[border-color,box-shadow] sm:rounded-[1.75rem] sm:p-4 " +
-                  (tableDragActive
-                    ? "border-white/35 shadow-[0_30px_90px_rgba(0,0,0,0.5),inset_0_0_0_2px_rgba(255,255,255,0.16)]"
-                    : draggingCardId
-                      ? "border-white/22"
-                      : "border-white/12")
-                }
-              >
-                <div className="pointer-events-none absolute inset-0 rounded-2xl bg-black/[0.08] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.32),inset_0_0_0_2px_rgba(255,255,255,0.045),inset_0_24px_80px_rgba(0,0,0,0.32)] sm:rounded-[1.75rem]" />
-
-                {directionPulseOn && (
-                  <DirectionPulse
-                    key={directionPulseKey}
-                    seats={directionPulseSeats}
-                    direction={game?.direction ?? 1}
-                    onDone={() => setDirectionPulseOn(false)}
-                  />
-                )}
-                <TableSeatRing
-                  room={room}
-                  game={game}
-                  selfPlayerId={player.id}
-                  crownPlayerId={crownPlayerId}
-                  canTakeDrawPenalty={
-                    !actionPending &&
-                    playerGame?.roomVersion === room.version &&
-                    Boolean(playerGame?.canTakeDrawPenalty)
-                  }
-                  onTakeDrawPenalty={handleTakePenalty}
-                  compact={compactSurface}
-                  voiceStates={voice.voiceStates}
-                  isSelfEliminated={isSelfEliminated}
-                  spectatingPlayerId={spectatingPlayerId}
-                  supportCandidatePlayerIds={spectatablePlayerIds}
-                  onSpectatePlayer={requestSupportPlayer}
-                />
-                <div className="relative z-10 flex h-full min-h-0 flex-col">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold text-white">
-                        {tableStatusTitle}
-                      </p>
-                      {tableStatusDetail && (
-                        <p className="mt-1 text-xs text-white/65">
-                          {tableStatusDetail}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-                      <span className="rounded-full border border-white/10 bg-black/28 px-2.5 py-1.5 text-[11px] font-medium text-white/60 sm:px-3 sm:py-2 sm:text-xs">
-                        {room.players.length}/{room.houseRules.maxPlayers}{" "}
-                        seated
-                      </span>
-                      <PartyExperience
-                        room={room}
-                        playerId={player.id}
-                        playerGame={playerGame}
-                        socket={socket}
-                        onOpen={() => {
-                          setSelectedCardIds([])
-                          setPendingPlayedCardIds([])
-                        }}
-                      />
-                      <DirectionPill
-                        direction={game?.direction ?? 1}
-                        compact
-                        onPreview={showDirectionPulse}
-                      />
-                      <ColorPill color={game?.currentColor ?? "red"} />
-                      {gameFinished &&
-                        (isNextMatchOrganiser ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => setNextMatchPanelOpen(true)}
-                            className="rounded-full bg-white px-3 text-neutral-950 hover:bg-white/85"
-                          >
-                            <Crown
-                              className="mr-1.5 size-3.5"
-                              strokeWidth={2.2}
-                            />
-                            Set up next match
-                          </Button>
-                        ) : (
-                          <span className="rounded-full border border-amber-200/25 bg-amber-300/10 px-3 py-1.5 text-xs text-amber-50/80">
-                            {getPlayerName(room, nextMatchOrganiserId)} is
-                            setting up the next match
-                          </span>
-                        ))}
-                      {rouletteChoice && !canDrawRoulette && (
-                        <div className="flex items-center gap-2 rounded-full border border-amber-200/20 bg-amber-300/12 px-3 py-1 text-xs text-amber-50 shadow-[0_10px_26px_rgba(0,0,0,0.22)] backdrop-blur-md">
-                          <span className="flex items-center gap-1.5">
-                            {rouletteTargetName} draws until
-                            <span
-                              className="size-2.5 rounded-full shadow-[0_0_0_1px_rgba(255,255,255,0.22)]"
-                              style={{
-                                background: colorValue(rouletteChoice.color),
-                              }}
-                            />
-                            {rouletteChoice.color}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="grid min-h-0 flex-1 place-items-center px-1 py-2 sm:px-8 sm:py-5">
-                    <div className="flex min-h-0 flex-col items-center justify-center gap-2 sm:gap-4">
-                      <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-8 lg:gap-12">
-                        <DeckStack
-                          canDraw={
-                            !actionPending &&
-                            playerGame?.roomVersion === room.version &&
-                            Boolean(playerGame?.canDraw)
-                          }
-                          alreadyDrawn={Boolean(playerGame?.canEndTurn)}
-                          drawPileCount={game?.drawPileCount ?? 0}
-                          size={tableCardSize}
-                          onDraw={handleDrawCard}
-                          rouletteMode={canDrawRoulette}
-                          rouletteColor={rouletteChoice?.color ?? null}
-                          onDrawRoulette={handleDrawRouletteCard}
-                        />
-                        <DiscardStack
-                          card={game?.topDiscard ?? null}
-                          size={tableCardSize}
-                        />
-                      </div>
-                      <TableStagedPlay
-                        cards={tableStagedCards}
-                        playerName={tableStagedPlayerName}
-                        mode={tableStagedMode}
-                        targetColor={
-                          rouletteChoice?.color ??
-                          (game?.stagedPlay?.kind === "roulette"
-                            ? game.currentColor
-                            : null)
-                        }
-                        canEdit={canEditTableStaged}
-                        onCardClick={toggleSelected}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pointer-events-none absolute inset-x-2 top-[3.4rem] z-30 flex max-h-[34%] flex-col gap-2 overflow-y-auto sm:inset-x-3 sm:top-[4.25rem]">
-                <SupportRequestInbox
-                  requests={incomingSupportRequestCards}
-                  onRespond={onRespondSupportRequest}
-                />
-
-                {outgoingSupportRequest && (
-                  <p className="pointer-events-auto rounded-md border border-amber-200/20 bg-amber-300/10 px-3 py-2 text-sm text-amber-50/85 backdrop-blur-md">
-                    Waiting on{" "}
-                    {getPlayerName(
-                      room,
-                      outgoingSupportRequest.supportedPlayerId
-                    )}{" "}
-                    to approve your support request.
-                  </p>
-                )}
-
-                <RoomErrorBanner
-                  message={visibleError}
-                  className="pointer-events-auto rounded-md border border-red-400/20 bg-red-500/12 px-3 py-2 text-sm text-red-100 shadow-[0_18px_44px_rgba(0,0,0,0.26)] backdrop-blur-md xl:hidden"
-                />
-
-                {playerGame?.catchablePlayerIds.length ? (
-                  <div className="pointer-events-auto flex flex-wrap gap-2 rounded-lg border border-yellow-300/20 bg-yellow-300/10 p-3 backdrop-blur-md">
-                    {playerGame.catchablePlayerIds.map((targetPlayerId) => (
-                      <Button
-                        key={targetPlayerId}
-                        type="button"
-                        size="sm"
-                        onClick={() => handleCatchUno(targetPlayerId)}
-                        className="bg-yellow-100 text-yellow-950 hover:bg-yellow-50"
-                      >
-                        Catch {getPlayerName(room, targetPlayerId)}
-                      </Button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-
-              <div
-                data-self-hand="true"
-                className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-black/35 p-2 shadow-[0_18px_60px_rgba(0,0,0,0.25)] sm:rounded-2xl sm:p-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex min-w-0 flex-1 items-center gap-2">
-                    {!isSelfEliminated ? (
-                      <AvatarEmojiReactionBar
-                        game={game}
-                        onReact={onSendAvatarEmojiReaction}
-                        inline
-                      />
-                    ) : null}
-                    {isSelfEliminated && (
-                      <p className="truncate text-xs text-white/42">
-                        {spectatingPlayerId
-                          ? "🙌 Supporting"
-                          : "Tap an active player to spectate."}
-                      </p>
-                    )}
-                  </div>
-                  {!isSelfEliminated && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {canChooseRotate && (
-                        <GameOptionCheckbox
-                          checked={wantsRotate}
-                          onCheckedChange={setWantsRotate}
-                        >
-                          Cycle hands
-                        </GameOptionCheckbox>
-                      )}
-                      {canChooseSwap && (
-                        <GameOptionCheckbox
-                          checked={wantsSwap}
-                          onCheckedChange={(checked) => {
-                            setWantsSwap(checked)
-                            if (!checked) setSwapWithPlayerId("")
-                          }}
-                        >
-                          Swap
-                        </GameOptionCheckbox>
-                      )}
-                      {needsSwap && (
-                        <select
-                          value={swapWithPlayerId}
-                          onChange={(event) =>
-                            setSwapWithPlayerId(event.target.value)
-                          }
-                          className="h-9 rounded-lg border border-white/10 bg-neutral-950 px-2 text-sm text-white outline-none"
-                        >
-                          <option value="">Swap with...</option>
-                          {activeOpponents.map((candidate) => (
-                            <option key={candidate.id} value={candidate.id}>
-                              {candidate.name}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                      {needsColor && (
-                        <ColorPicker
-                          value={chosenColor}
-                          required={!chosenColor}
-                          onChange={setChosenColor}
-                        />
-                      )}
-                      <GameOptionCheckbox
-                        checked={declaredUno && canDeclareUno}
-                        disabled={!canDeclareUno}
-                        onCheckedChange={setDeclaredUno}
-                      >
-                        UNO
-                      </GameOptionCheckbox>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={!canUseEndTurnButton}
-                        aria-busy={actionPending}
-                        aria-keyshortcuts="Enter"
-                        title="Enter: submit selected cards or pass after drawing"
-                        onClick={handleEndTurnButton}
-                        className="bg-white text-neutral-950 hover:bg-white/85"
-                      >
-                        {actionPending
-                          ? "Sending…"
-                          : canPassTurn
-                            ? "Pass turn"
-                            : "End turn"}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-
-                {!isSelfEliminated && (
-                  <div className="mt-1 hidden items-center justify-end gap-1.5 text-[11px] leading-5 text-white/45 lg:flex">
-                    <span>
-                      <kbd className="font-sans text-white/65">D</kbd>{" "}
-                      {playerGame?.canTakeDrawPenalty ? "Take penalty" : "Draw"}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      <kbd className="font-sans text-white/65">Enter</kbd>{" "}
-                      {canPassTurn ? "Pass" : "Play / pass"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShortcutGuideOpen(true)}
-                      className="inline-flex size-5 items-center justify-center rounded-full text-white/60 transition-colors hover:bg-white/10 hover:text-white/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
-                      aria-label="Show keyboard shortcuts"
-                      aria-keyshortcuts="Shift+/"
-                      title="Keyboard shortcuts (?)"
-                    >
-                      ?
-                    </button>
-                  </div>
-                )}
-
-                <p
-                  role="status"
-                  aria-live="polite"
-                  aria-atomic="true"
-                  className={
-                    keyboardSelectionHint
-                      ? "mt-1 text-right text-[11px] text-amber-100/85"
-                      : "sr-only"
-                  }
-                >
-                  {keyboardSelectionHint && "Can’t add this card to this play"}
-                </p>
-
-                {isSelfEliminated &&
-                  game?.stagedPlay?.playerId === spectatingPlayerId && (
-                    <SupportDecisionPills
-                      stagedPlay={game.stagedPlay}
-                      room={room}
-                    />
-                  )}
-
-                {gameFinished && game?.matchRecap && (
-                  <MatchRecapPanel
-                    recap={game.matchRecap}
-                    players={room.players}
-                    selfPlayerId={player.id}
-                  />
-                )}
-
-                <FannedGameHand
-                  hidden={Boolean(gameFinished && game?.matchRecap)}
-                  cards={
-                    isSelfEliminated
-                      ? (visibleSupportView?.hand ?? [])
-                      : (playerGame?.hand ?? [])
-                  }
-                  playableCardIds={
-                    isSelfEliminated
-                      ? (visibleSupportView?.playableCardIds ?? [])
-                      : (playerGame?.playableCardIds ?? [])
-                  }
-                  selectedCardIds={
-                    isSelfEliminated
-                      ? game?.stagedPlay?.playerId === spectatingPlayerId
-                        ? game.stagedPlay.cards.map((card) => card.id)
-                        : []
-                      : selectedCardIds
-                  }
-                  hiddenCardIds={isSelfEliminated ? [] : pendingPlayedCardIds}
-                  isMyTurn={isSelfEliminated ? false : Boolean(isMyTurn)}
-                  drawStack={isSelfEliminated ? null : drawStack}
-                  onToggleCard={isSelfEliminated ? () => {} : toggleSelected}
-                  onDragStart={isSelfEliminated ? () => {} : setDraggingCardId}
-                  onDragMove={
-                    isSelfEliminated ? () => {} : updatePointerDragTarget
-                  }
-                  onDragEnd={isSelfEliminated ? () => {} : finishPointerDrag}
-                  onCancelDrag={() => {
-                    setDraggingCardId(null)
-                    setTableDragActive(false)
-                  }}
-                  cardSize={handCardSize}
-                />
-              </div>
-            </div>
-
-            <TableChatPanel
-              socket={socket}
-              messages={room.chatMessages}
-              squadMessages={playerSocial?.squadChatMessages}
-              squadPlayerId={playerSocial?.squadPlayerId}
-              players={room.players}
-              squadMemberIds={squadMemberIdsFor(
-                room,
-                playerSocial?.squadPlayerId
-              )}
-              selfPlayerId={player.id}
-              error={error}
-              collapsed={chatSlotCollapsed}
-              onToggleCollapsed={() =>
-                setChatCollapsed((current) => {
-                  writeStoredChatCollapsed(!current)
-                  return !current
-                })
-              }
-              onSendMessage={onSendChatMessage}
-              onStartVoteKick={onStartVoteKick}
-              onCastVoteKick={onCastVoteKick}
-              onKickSupporter={onKickSupporter}
+          )}
+          {nextMatchPanelOpen && gameFinished && isNextMatchOrganiser && (
+            <NextMatchPanel
               room={room}
+              selfPlayerId={player.id}
+              crownPlayerId={crownPlayerId}
+              onSetSeatOrder={onSetSeatOrder}
+              onStart={() => {
+                setNextMatchPanelOpen(false)
+                onRestartGame()
+              }}
+              onClose={() => setNextMatchPanelOpen(false)}
             />
-          </section>
-        </div>
-      </main>
-      {pendingSupportPlayer && (
-        <SupportConfirmDialog
-          playerName={pendingSupportPlayer.name}
-          needsApproval={pendingSupportNeedsApproval}
-          onCancel={() => setPendingSupportPlayerId(null)}
-          onConfirm={() => {
-            if (pendingSupportNeedsApproval) {
-              onRequestSupport(pendingSupportPlayer.id)
-            } else {
-              onSupportPlayer(pendingSupportPlayer.id)
-            }
-            setPendingSupportPlayerId(null)
-          }}
-        />
-      )}
-      {nextMatchPanelOpen && gameFinished && isNextMatchOrganiser && (
-        <NextMatchPanel
-          room={room}
-          selfPlayerId={player.id}
-          crownPlayerId={crownPlayerId}
-          onSetSeatOrder={onSetSeatOrder}
-          onStart={() => {
-            setNextMatchPanelOpen(false)
-            onRestartGame()
-          }}
-          onClose={() => setNextMatchPanelOpen(false)}
-        />
-      )}
-    </>
+          )}
+        </>
+      }
+    />
   )
 }
 
@@ -3035,7 +2714,7 @@ function NextMatchPanel({
   return createPortal(
     <div
       className={
-        "fixed inset-0 z-[95] bg-black/72 backdrop-blur-sm " +
+        "fixed inset-0 z-[95] bg-black/72 backdrop-blur-sm mweb:bg-mw-scrim mweb:backdrop-blur-[2px] min-[681px]:bg-mw-scrim min-[681px]:backdrop-blur-[3px] " +
         (asSheet
           ? "flex items-end justify-center"
           : "grid place-items-center px-4")
@@ -3048,24 +2727,24 @@ function NextMatchPanel({
         className={
           "w-full border-white/12 bg-[#11100d] p-5 text-white " +
           (asSheet
-            ? "max-h-[88dvh] max-w-none overflow-y-auto rounded-t-3xl border-t pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-[0_-24px_90px_rgba(0,0,0,0.7)]"
-            : "max-w-md rounded-3xl border shadow-[0_28px_90px_rgba(0,0,0,0.66)]")
+            ? "max-h-[88dvh] max-w-none overflow-y-auto rounded-t-3xl border-t pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-[0_-24px_90px_rgba(0,0,0,0.7)] mweb:rounded-t-(--mw-radius-sheet) mweb:border-mw-hairline mweb:bg-mw-surface-1 mweb:px-5 mweb:pt-2 mweb:shadow-mw-sheet"
+            : "max-w-md rounded-3xl border shadow-[0_28px_90px_rgba(0,0,0,0.66)] min-[681px]:max-w-[480px] min-[681px]:rounded-mw-xl min-[681px]:border-0 min-[681px]:bg-mw-surface-1 min-[681px]:p-7 min-[681px]:font-mw min-[681px]:text-mw-text-1 min-[681px]:shadow-mw-pop min-[681px]:ring-1 min-[681px]:ring-mw-hairline")
         }
       >
         {asSheet && (
           <span
             aria-hidden="true"
-            className="mx-auto mb-4 block h-1 w-10 rounded-full bg-white/20"
+            className="mx-auto mb-4 block h-1 w-10 rounded-full bg-white/20 mweb:mb-3 mweb:h-1.5"
           />
         )}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[10px] font-semibold tracking-[0.18em] text-amber-100/70 uppercase">
+            <p className="text-[10px] font-semibold tracking-[0.18em] text-amber-100/70 uppercase min-[681px]:text-[13px] min-[681px]:font-[800] min-[681px]:tracking-[0.12em] min-[681px]:text-mw-yellow">
               Winner&apos;s call
             </p>
             <h2
               id="next-match-title"
-              className="mt-1 text-xl font-semibold tracking-tight"
+              className="mt-1 text-xl font-semibold tracking-tight mweb:text-[20px] mweb:leading-7 mweb:tracking-[-0.02em] min-[681px]:text-[28px] min-[681px]:leading-9 min-[681px]:font-[800] min-[681px]:tracking-[-0.02em]"
             >
               Set up the next match
             </h2>
@@ -3074,19 +2753,19 @@ function NextMatchPanel({
             type="button"
             onClick={onClose}
             aria-label="Close next match setup"
-            className="grid size-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.055] text-white/66 hover:bg-white/[0.09]"
+            className="grid size-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.055] text-white/66 hover:bg-white/[0.09] mweb:relative mweb:border-0 mweb:bg-mw-surface-2 mweb:text-mw-text-1 mweb:before:absolute mweb:before:-inset-1 mweb:before:content-[''] min-[681px]:size-11 min-[681px]:cursor-pointer min-[681px]:border-0 min-[681px]:bg-mw-surface-2 min-[681px]:text-mw-text-1 min-[681px]:hover:bg-mw-surface-3 min-[681px]:[&_svg]:size-5"
           >
             <X className="size-4" strokeWidth={1.9} />
           </button>
         </div>
 
-        <p className="mt-2 text-sm leading-6 text-white/52">
+        <p className="mt-2 text-sm leading-6 text-white/52 mweb:text-[14px] mweb:leading-5 mweb:text-mw-text-3 min-[681px]:mt-3 min-[681px]:text-[15px] min-[681px]:leading-[22px] min-[681px]:text-mw-text-3">
           Drag players to decide who sits next to whom. The seat at the top
           deals first, and play runs from there.
         </p>
 
         <ol
-          className="relative mt-4"
+          className="relative mt-4 min-[681px]:mt-5"
           style={{ height: seatedOrder.length * rowHeight }}
         >
           {seatedOrder.map((candidate, index) => {
@@ -3113,10 +2792,10 @@ function NextMatchPanel({
                   zIndex: isDragging ? 10 : 1,
                 }}
                 className={
-                  "absolute inset-x-0 flex touch-none items-center gap-2 rounded-xl border bg-[#171614] px-2.5 py-2 " +
+                  "absolute inset-x-0 flex touch-none items-center gap-2 rounded-xl border bg-[#171614] px-2.5 py-2 mweb:h-10 mweb:rounded-mw-md mweb:bg-mw-surface-2 min-[681px]:h-10 min-[681px]:gap-2.5 min-[681px]:rounded-mw-md min-[681px]:bg-mw-surface-2 min-[681px]:py-0 " +
                   (isDragging
                     ? "border-amber-200/60 shadow-[0_14px_30px_rgba(0,0,0,0.5)]"
-                    : "border-white/10")
+                    : "border-white/10 mweb:border-transparent min-[681px]:border-transparent")
                 }
               >
                 <span
@@ -3152,20 +2831,25 @@ function NextMatchPanel({
                     setDrag(null)
                   }}
                   onPointerCancel={() => setDrag(null)}
-                  className="-my-2 -ml-1 shrink-0 cursor-grab touch-none py-2 pr-1 pl-1 text-white/40 select-none active:cursor-grabbing"
+                  className="-my-2 -ml-1 shrink-0 cursor-grab touch-none py-2 pr-1 pl-1 text-white/40 select-none active:cursor-grabbing min-[681px]:text-mw-text-4"
                 >
                   <GripVertical className="size-4" strokeWidth={2} />
                 </span>
-                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-white/[0.08] text-[11px] font-semibold text-white/60 tabular-nums">
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-white/[0.08] text-[11px] font-semibold text-white/60 tabular-nums min-[681px]:w-4 min-[681px]:bg-transparent min-[681px]:text-[13px] min-[681px]:font-bold min-[681px]:text-mw-text-3">
                   {index + 1}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-sm font-medium text-white/86">
+                <PlayerFace
+                  player={candidate}
+                  size={30}
+                  className="hidden shrink-0 place-items-center min-[681px]:inline-grid"
+                />
+                <span className="min-w-0 flex-1 truncate text-sm font-medium text-white/86 min-[681px]:text-[15px] min-[681px]:font-bold min-[681px]:text-mw-text-1">
                   {candidate.name}
                   {candidate.id === selfPlayerId ? " · You" : ""}
                   {candidate.id === crownPlayerId ? " 👑" : ""}
                 </span>
                 {index === 0 && (
-                  <span className="shrink-0 rounded-full border border-amber-200/25 bg-amber-300/10 px-2 py-0.5 text-[10px] font-semibold text-amber-100/80">
+                  <span className="shrink-0 rounded-full border border-amber-200/25 bg-amber-300/10 px-2 py-0.5 text-[10px] font-semibold text-amber-100/80 min-[681px]:border-0 min-[681px]:bg-mw-yellow-tint min-[681px]:px-2.5 min-[681px]:text-[12px] min-[681px]:font-bold min-[681px]:text-mw-yellow">
                     Starts
                   </span>
                 )}
@@ -3195,10 +2879,10 @@ function NextMatchPanel({
         </ol>
 
         <div className="mt-4">
-          <p className="text-[11px] font-semibold tracking-wide text-white/45 uppercase">
+          <p className="text-[11px] font-semibold tracking-wide text-white/45 uppercase min-[681px]:text-[14px] min-[681px]:font-bold min-[681px]:tracking-normal min-[681px]:text-mw-text-3 min-[681px]:normal-case">
             Turn direction
           </p>
-          <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-xl border border-white/8 bg-black/22 p-1">
+          <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-xl border border-white/8 bg-black/22 p-1 mweb:rounded-full mweb:border-0 mweb:bg-mw-surface-2 min-[681px]:mt-2 min-[681px]:rounded-full min-[681px]:border-0 min-[681px]:bg-mw-surface-2">
             {([1, -1] as const).map((option) => (
               <button
                 key={option}
@@ -3206,10 +2890,10 @@ function NextMatchPanel({
                 onClick={() => applyOrder(seatedOrder, option)}
                 aria-pressed={direction === option}
                 className={
-                  "flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors " +
+                  "flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors mweb:h-10 mweb:rounded-full mweb:text-[13px] min-[681px]:h-10 min-[681px]:cursor-pointer min-[681px]:rounded-full min-[681px]:text-[14px] min-[681px]:font-bold " +
                   (direction === option
-                    ? "bg-white text-neutral-950"
-                    : "text-white/55 hover:bg-white/[0.06] hover:text-white/80")
+                    ? "bg-white text-neutral-950 min-[681px]:bg-mw-selected min-[681px]:text-mw-on-selected"
+                    : "text-white/55 hover:bg-white/[0.06] hover:text-white/80 min-[681px]:text-mw-text-2 min-[681px]:hover:bg-mw-surface-3 min-[681px]:hover:text-mw-text-1")
                 }
               >
                 <RotateCw
@@ -3222,13 +2906,13 @@ function NextMatchPanel({
           </div>
           {/* Spelling out the resulting rotation — "clockwise" alone tells you
               nothing about where it begins or who you end up beside. */}
-          <p className="mt-2 rounded-xl border border-white/8 bg-black/22 px-3 py-2 text-[11px] leading-5 text-white/58">
-            <span className="font-semibold text-white/80">
+          <p className="mt-2 rounded-xl border border-white/8 bg-black/22 px-3 py-2 text-[11px] leading-5 text-white/58 mweb:rounded-mw-md mweb:border-0 mweb:bg-mw-surface-2 mweb:px-4 mweb:py-3 mweb:text-[13px] min-[681px]:mt-3 min-[681px]:rounded-mw-md min-[681px]:border-0 min-[681px]:bg-mw-surface-2 min-[681px]:px-4 min-[681px]:py-3 min-[681px]:text-[14px] min-[681px]:leading-5 min-[681px]:text-mw-text-3">
+            <span className="font-semibold text-white/80 min-[681px]:font-bold min-[681px]:text-mw-text-1">
               {firstSeat?.name ?? "The top seat"}
             </span>{" "}
             plays first, then it passes {direction === 1 ? "down" : "up"} this
             list:{" "}
-            <span className="text-white/78">
+            <span className="text-white/78 min-[681px]:text-mw-text-2">
               {turnOrder.map((candidate) => candidate.name).join(" → ")}
             </span>{" "}
             → back to {firstSeat?.name ?? "the top"}.
@@ -3238,7 +2922,7 @@ function NextMatchPanel({
         <Button
           type="button"
           onClick={onStart}
-          className="mt-5 h-11 w-full rounded-xl bg-white text-sm font-semibold text-neutral-950 hover:bg-white/86"
+          className="mt-5 h-11 w-full rounded-xl bg-white text-sm font-semibold text-neutral-950 hover:bg-white/86 mweb:h-(--mw-pill-height) mweb:rounded-full mweb:bg-mw-primary mweb:text-[16px] mweb:text-mw-on-primary min-[681px]:mt-6 min-[681px]:h-(--mw-pill-height) min-[681px]:cursor-pointer min-[681px]:rounded-full min-[681px]:bg-mw-primary min-[681px]:text-[17px] min-[681px]:font-[800] min-[681px]:text-mw-on-primary min-[681px]:hover:bg-mw-primary-hover"
         >
           <Play className="mr-1.5 size-4" strokeWidth={2.2} />
           Start next match
@@ -3351,51 +3035,6 @@ function LastMoveAvatar({
   )
 }
 
-function AvatarEmojiReactionBar({
-  game,
-  onReact,
-  compact = false,
-  inline = false,
-}: {
-  game: RoomSnapshot["game"]
-  onReact: (input: SendAvatarEmojiReactionInput) => void
-  compact?: boolean
-  /** Sits in a flex row beside the turn actions: no top margin, tighter box. */
-  inline?: boolean
-}) {
-  if (!game || game.turnPlayerId === null) return null
-  return (
-    <div
-      className={
-        (inline ? "" : compact ? "mt-0.5 " : "mt-1 ") +
-        "flex min-w-0 shrink items-center gap-1 overflow-x-auto"
-      }
-    >
-      <div
-        className={
-          "flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-black/30 " +
-          (inline ? "px-1 py-0.5" : "p-1")
-        }
-      >
-        {AVATAR_REACTION_EMOJIS.map((emoji) => (
-          <button
-            key={emoji}
-            type="button"
-            onClick={() => onReact({ body: emoji })}
-            className={
-              "grid place-items-center rounded-full text-sm hover:bg-white/10 active:scale-90 " +
-              (inline ? "size-6" : "size-7")
-            }
-            aria-label={`React ${emoji}`}
-          >
-            {emoji}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 function SupportDecisionPills({
   stagedPlay,
   room,
@@ -3451,6 +3090,12 @@ function MatchRecapPanel({
 
   const nameFor = (playerId: string) =>
     players.find((candidate) => candidate.id === playerId)?.name ?? "Player"
+  // Desktop rows show the 3D face; a player who left keeps a stable one.
+  const playerFor = (playerId: string) =>
+    players.find((candidate) => candidate.id === playerId) ?? {
+      id: playerId,
+      name: nameFor(playerId),
+    }
 
   const slides = [
     "Podium",
@@ -3582,7 +3227,7 @@ function MatchRecapPanel({
     <div
       className={
         (compact ? "mt-1 p-2" : "mt-2 p-3") +
-        " uno-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-white/10 bg-black/28"
+        " uno-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-white/10 bg-black/28 mweb:mt-0 mweb:flex mweb:flex-col mweb:rounded-mw-lg mweb:border-0 mweb:bg-mw-surface-1 mweb:px-4 mweb:pt-3 mweb:pb-3 mweb:ring-1 mweb:ring-mw-hairline min-[681px]:mt-0 min-[681px]:flex min-[681px]:flex-col min-[681px]:rounded-mw-lg min-[681px]:border-0 min-[681px]:bg-mw-surface-1 min-[681px]:px-5 min-[681px]:pt-4 min-[681px]:pb-4 min-[681px]:font-mw min-[681px]:text-mw-text-1 min-[681px]:ring-1 min-[681px]:ring-mw-hairline"
       }
       onPointerDown={(event) => {
         swipeStartRef.current = { x: event.clientX, y: event.clientY }
@@ -3602,11 +3247,11 @@ function MatchRecapPanel({
       }}
     >
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[10px] font-semibold tracking-[0.14em] text-amber-50/64 uppercase">
+        <p className="text-[10px] font-semibold tracking-[0.14em] text-amber-50/64 uppercase mweb:text-[15px] mweb:font-semibold mweb:tracking-[-0.01em] mweb:text-mw-text-1 mweb:normal-case min-[681px]:text-[17px] min-[681px]:font-[800] min-[681px]:tracking-[-0.01em] min-[681px]:text-mw-text-1 min-[681px]:normal-case">
           {slides[safeSlide]}
         </p>
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] text-white/38 tabular-nums">
+        <div className="flex items-center gap-2 min-[681px]:gap-4">
+          <span className="text-[10px] text-white/38 tabular-nums mweb:text-[12px] mweb:text-mw-text-3 min-[681px]:text-[13px] min-[681px]:font-medium min-[681px]:text-mw-text-3">
             {durationLabel} · {recap.totalCardsPlayed} played
           </span>
           <div className="flex items-center gap-1">
@@ -3617,10 +3262,10 @@ function MatchRecapPanel({
                 aria-label={`Show ${label}`}
                 onClick={() => setSlide(index)}
                 className={
-                  "h-1 rounded-full transition-[width,background-color] " +
+                  "h-1 rounded-full transition-[width,background-color] min-[681px]:h-1.5 min-[681px]:cursor-pointer " +
                   (index === safeSlide
-                    ? "w-4 bg-white/75"
-                    : "w-1.5 bg-white/25")
+                    ? "w-4 bg-white/75 min-[681px]:w-5 min-[681px]:bg-mw-text-1"
+                    : "w-1.5 bg-white/25 min-[681px]:bg-mw-text-4 min-[681px]:hover:bg-mw-text-3")
                 }
               />
             ))}
@@ -3628,35 +3273,40 @@ function MatchRecapPanel({
         </div>
       </div>
 
-      <div className="mt-1.5">
+      <div className="mt-1.5 mweb:mt-2 mweb:min-h-0 mweb:flex-1 min-[681px]:mt-3 min-[681px]:min-h-0 min-[681px]:flex-1">
         {safeSlide === 0 && (
           <ol className="space-y-1">
             {recap.players.map((stats) => (
               <li
                 key={stats.playerId}
                 className={
-                  "flex items-center gap-2 rounded-lg px-2 py-1 text-[11px] " +
+                  "flex items-center gap-2 rounded-lg px-2 py-1 text-[11px] mweb:min-h-9 mweb:rounded-mw-sm mweb:text-[14px] min-[681px]:min-h-11 min-[681px]:gap-3 min-[681px]:rounded-mw-sm min-[681px]:px-3 min-[681px]:py-1.5 min-[681px]:text-[15px] " +
                   (stats.playerId === selfPlayerId
-                    ? "bg-white/[0.07] text-white/88"
-                    : "text-white/70")
+                    ? "bg-white/[0.07] text-white/88 min-[681px]:bg-mw-surface-2 min-[681px]:text-mw-text-1"
+                    : "text-white/70 min-[681px]:text-mw-text-2")
                 }
               >
-                <span className="w-5 shrink-0 text-center font-semibold text-white/45 tabular-nums">
+                <span className="w-5 shrink-0 text-center font-semibold text-white/45 tabular-nums min-[681px]:font-bold min-[681px]:text-mw-text-3">
                   {stats.finishPosition ?? "—"}
                 </span>
                 {placementCrownFor(stats.finishPosition) ? (
                   <PlacementCrown
                     placement={stats.finishPosition as number}
-                    className="size-4 shrink-0"
+                    className="size-4 shrink-0 mweb:size-5 min-[681px]:size-5"
                   />
                 ) : (
-                  <span className="size-4 shrink-0" />
+                  <span className="size-4 shrink-0 min-[681px]:size-5" />
                 )}
-                <span className="min-w-0 flex-1 truncate font-medium">
+                <PlayerFace
+                  player={playerFor(stats.playerId)}
+                  size={28}
+                  className="hidden shrink-0 place-items-center min-[681px]:inline-grid"
+                />
+                <span className="min-w-0 flex-1 truncate font-medium min-[681px]:font-bold">
                   {nameFor(stats.playerId)}
                   {stats.playerId === selfPlayerId ? " · You" : ""}
                 </span>
-                <span className="shrink-0 text-white/45 tabular-nums">
+                <span className="shrink-0 text-white/45 tabular-nums min-[681px]:text-[14px] min-[681px]:text-mw-text-3">
                   {stats.cardsPlayed} played · {stats.cardsDrawn} drawn
                 </span>
               </li>
@@ -3665,35 +3315,40 @@ function MatchRecapPanel({
         )}
 
         {safeSlide === 1 && (
-          <div className="space-y-1.5">
-            <p className="text-[10px] text-white/38">
+          <div className="space-y-1.5 min-[681px]:space-y-3">
+            <p className="text-[10px] text-white/38 min-[681px]:text-[14px] min-[681px]:text-mw-text-3">
               How each player spent the match — cards they got rid of versus
               cards the table forced on them.
             </p>
             {recap.players.map((stats) => (
-              <div key={stats.playerId} className="text-[11px]">
+              <div key={stats.playerId} className="text-[11px] mweb:text-[13px] min-[681px]:text-[14px]">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate font-medium text-white/78">
+                  <span className="min-w-0 truncate font-medium text-white/78 min-[681px]:flex min-[681px]:items-center min-[681px]:gap-2 min-[681px]:font-bold min-[681px]:text-mw-text-1">
+                    <PlayerFace
+                      player={playerFor(stats.playerId)}
+                      size={24}
+                      className="hidden shrink-0 place-items-center min-[681px]:inline-grid"
+                    />
                     {nameFor(stats.playerId)}
                   </span>
-                  <span className="flex shrink-0 items-center gap-2 tabular-nums">
-                    <span className="text-emerald-300/80">
+                  <span className="flex shrink-0 items-center gap-2 tabular-nums min-[681px]:gap-3 min-[681px]:font-semibold">
+                    <span className="text-emerald-300/80 min-[681px]:text-mw-green">
                       {stats.cardsPlayed} played
                     </span>
-                    <span className="text-red-300/75">
+                    <span className="text-red-300/75 min-[681px]:text-mw-danger">
                       {stats.cardsDrawn} drawn
                     </span>
                   </span>
                 </div>
-                <div className="mt-0.5 flex h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+                <div className="mt-0.5 flex h-1.5 overflow-hidden rounded-full bg-white/[0.06] min-[681px]:mt-1.5 min-[681px]:h-2 min-[681px]:bg-mw-surface-2">
                   <span
-                    className="bg-emerald-400/70"
+                    className="bg-emerald-400/70 min-[681px]:bg-mw-green"
                     style={{
                       width: `${(stats.cardsPlayed / busiest) * 100}%`,
                     }}
                   />
                   <span
-                    className="bg-red-400/60"
+                    className="bg-red-400/60 min-[681px]:bg-mw-red/80"
                     style={{
                       width: `${(stats.cardsDrawn / busiest) * 100}%`,
                     }}
@@ -3705,7 +3360,7 @@ function MatchRecapPanel({
         )}
 
         {safeSlide === 2 && (
-          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+          <div className="grid grid-cols-2 gap-1.5 text-[11px] mweb:gap-2 mweb:text-[13px] min-[681px]:grid-cols-4 min-[681px]:gap-2 min-[681px]:text-[15px]">
             <RecapStat
               label="Biggest stack"
               value={
@@ -3762,32 +3417,37 @@ function MatchRecapPanel({
         {safeSlide === 4 && (
           <div className="space-y-1">
             {speedBoard.length === 0 ? (
-              <p className="py-3 text-center text-[11px] text-white/40">
+              <p className="py-3 text-center text-[11px] text-white/40 min-[681px]:py-8 min-[681px]:text-[15px] min-[681px]:text-mw-text-3">
                 Nobody took a timed turn.
               </p>
             ) : (
               <>
-                <p className="text-[10px] text-white/38">
+                <p className="text-[10px] text-white/38 min-[681px]:pb-1 min-[681px]:text-[14px] min-[681px]:text-mw-text-3">
                   Total time on the clock across the match — fastest first.
                 </p>
                 {speedBoard.map((stats, index) => (
                   <div
                     key={stats.playerId}
                     className={
-                      "flex items-center gap-2 rounded-lg px-2 py-1 text-[11px] " +
+                      "flex items-center gap-2 rounded-lg px-2 py-1 text-[11px] mweb:min-h-9 mweb:rounded-mw-sm mweb:text-[14px] min-[681px]:min-h-11 min-[681px]:gap-3 min-[681px]:rounded-mw-sm min-[681px]:px-3 min-[681px]:py-1.5 min-[681px]:text-[15px] " +
                       (stats.playerId === selfPlayerId
-                        ? "bg-white/[0.07] text-white/88"
-                        : "text-white/72")
+                        ? "bg-white/[0.07] text-white/88 min-[681px]:bg-mw-surface-2 min-[681px]:text-mw-text-1"
+                        : "text-white/72 min-[681px]:text-mw-text-2")
                     }
                   >
-                    <span className="w-5 shrink-0 text-center font-semibold text-white/45 tabular-nums">
+                    <span className="w-5 shrink-0 text-center font-semibold text-white/45 tabular-nums min-[681px]:font-bold min-[681px]:text-mw-text-3">
                       {index + 1}
                     </span>
-                    <span className="min-w-0 flex-1 truncate font-medium">
+                    <PlayerFace
+                      player={playerFor(stats.playerId)}
+                      size={28}
+                      className="hidden shrink-0 place-items-center min-[681px]:inline-grid"
+                    />
+                    <span className="min-w-0 flex-1 truncate font-medium min-[681px]:font-bold">
                       {nameFor(stats.playerId)}
                       {stats.playerId === selfPlayerId ? " · You" : ""}
                     </span>
-                    <span className="shrink-0 text-white/45 tabular-nums">
+                    <span className="shrink-0 text-white/45 tabular-nums min-[681px]:text-[14px] min-[681px]:text-mw-text-3">
                       {formatTurnClock(stats.totalTurnMs)} ·{" "}
                       {formatTurnSeconds(averageTurnMs(stats))}/turn
                     </span>
@@ -3799,27 +3459,32 @@ function MatchRecapPanel({
         )}
 
         {safeSlide === 3 && (
-          <div className="space-y-1">
+          <div className="space-y-1 min-[681px]:grid min-[681px]:grid-cols-2 min-[681px]:gap-2 min-[681px]:space-y-0">
             {awards.length === 0 ? (
-              <p className="py-3 text-center text-[11px] text-white/40">
+              <p className="py-3 text-center text-[11px] text-white/40 min-[681px]:py-8 min-[681px]:text-[15px] min-[681px]:text-mw-text-3">
                 Nothing worth a medal this round.
               </p>
             ) : (
               awards.map((award) => (
                 <div
                   key={award.title}
-                  className="flex items-center gap-2 rounded-lg border border-white/8 bg-black/24 px-2 py-1.5 text-[11px]"
+                  className="flex items-center gap-2 rounded-lg border border-white/8 bg-black/24 px-2 py-1.5 text-[11px] mweb:rounded-mw-sm mweb:border-0 mweb:bg-mw-surface-2 mweb:px-3 mweb:py-2 mweb:text-[13px] min-[681px]:min-h-12 min-[681px]:gap-3 min-[681px]:rounded-mw-sm min-[681px]:border-0 min-[681px]:bg-mw-surface-2 min-[681px]:px-4 min-[681px]:py-2.5 min-[681px]:text-[14px]"
                 >
-                  <span className="shrink-0 text-base leading-none">
+                  <span className="shrink-0 text-base leading-none min-[681px]:text-[20px]">
                     {award.emoji}
                   </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="font-semibold text-white/84">
+                  <span className="min-w-0 flex-1 min-[681px]:truncate">
+                    <span className="font-semibold text-white/84 min-[681px]:font-bold min-[681px]:text-mw-text-1">
                       {award.title}
                     </span>
-                    <span className="ml-1.5 text-white/40">{award.blurb}</span>
+                    <span className="ml-1.5 text-white/40 min-[681px]:text-mw-text-3">{award.blurb}</span>
                   </span>
-                  <span className="shrink-0 truncate font-medium text-amber-100/85">
+                  <span className="shrink-0 truncate font-medium text-amber-100/85 min-[681px]:flex min-[681px]:items-center min-[681px]:gap-1.5 min-[681px]:font-bold min-[681px]:text-mw-yellow">
+                    <PlayerFace
+                      player={playerFor(award.playerId)}
+                      size={24}
+                      className="hidden shrink-0 place-items-center min-[681px]:inline-grid"
+                    />
                     {nameFor(award.playerId)}
                   </span>
                 </div>
@@ -3831,23 +3496,23 @@ function MatchRecapPanel({
 
       {/* The dots are far too small to hit on a phone, so the slides get real
           buttons underneath. */}
-      <div className="mt-2 flex items-center justify-between gap-2">
+      <div className="mt-2 flex items-center justify-between gap-2 mweb:mt-3 mweb:shrink-0 min-[681px]:mt-3 min-[681px]:shrink-0">
         <button
           type="button"
           onClick={() => changeSlide(-1)}
           disabled={safeSlide === 0}
-          className="h-8 flex-1 rounded-lg border border-white/10 bg-white/[0.05] text-xs font-medium text-white/72 transition-colors hover:bg-white/[0.09] disabled:cursor-not-allowed disabled:opacity-30"
+          className="h-8 flex-1 rounded-lg border border-white/10 bg-white/[0.05] text-xs font-medium text-white/72 transition-colors hover:bg-white/[0.09] disabled:cursor-not-allowed disabled:opacity-30 mweb:h-11 mweb:rounded-full mweb:border-0 mweb:bg-mw-surface-2 mweb:text-[14px] mweb:font-semibold mweb:text-mw-text-1 mweb:active:bg-mw-surface-3 min-[681px]:h-11 min-[681px]:max-w-40 min-[681px]:cursor-pointer min-[681px]:rounded-full min-[681px]:border-0 min-[681px]:bg-mw-surface-2 min-[681px]:text-[15px] min-[681px]:font-[800] min-[681px]:text-mw-text-1 min-[681px]:hover:bg-mw-surface-3 min-[681px]:active:bg-mw-surface-3 min-[681px]:disabled:opacity-35"
         >
           ‹ Back
         </button>
-        <span className="shrink-0 text-[10px] text-white/38 tabular-nums">
+        <span className="shrink-0 text-[10px] text-white/38 tabular-nums mweb:w-10 mweb:text-center mweb:text-[12px] mweb:text-mw-text-3 min-[681px]:w-12 min-[681px]:text-center min-[681px]:text-[13px] min-[681px]:font-semibold min-[681px]:text-mw-text-3">
           {safeSlide + 1}/{slides.length}
         </span>
         <button
           type="button"
           onClick={() => changeSlide(1)}
           disabled={safeSlide === slides.length - 1}
-          className="h-8 flex-1 rounded-lg border border-white/10 bg-white/[0.05] text-xs font-medium text-white/72 transition-colors hover:bg-white/[0.09] disabled:cursor-not-allowed disabled:opacity-30"
+          className="h-8 flex-1 rounded-lg border border-white/10 bg-white/[0.05] text-xs font-medium text-white/72 transition-colors hover:bg-white/[0.09] disabled:cursor-not-allowed disabled:opacity-30 mweb:h-11 mweb:rounded-full mweb:border-0 mweb:bg-mw-surface-2 mweb:text-[14px] mweb:font-semibold mweb:text-mw-text-1 mweb:active:bg-mw-surface-3 min-[681px]:h-11 min-[681px]:max-w-40 min-[681px]:cursor-pointer min-[681px]:rounded-full min-[681px]:border-0 min-[681px]:bg-mw-surface-2 min-[681px]:text-[15px] min-[681px]:font-[800] min-[681px]:text-mw-text-1 min-[681px]:hover:bg-mw-surface-3 min-[681px]:active:bg-mw-surface-3 min-[681px]:disabled:opacity-35"
         >
           Next ›
         </button>
@@ -3873,11 +3538,11 @@ function formatTurnSeconds(averageMs: number) {
 
 function RecapStat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-white/8 bg-black/24 px-2 py-1.5">
-      <p className="text-[9px] tracking-wide text-white/38 uppercase">
+    <div className="rounded-lg border border-white/8 bg-black/24 px-2 py-1.5 mweb:rounded-mw-sm mweb:border-0 mweb:bg-mw-surface-2 mweb:px-3 mweb:py-2 min-[681px]:rounded-mw-sm min-[681px]:border-0 min-[681px]:bg-mw-surface-2 min-[681px]:px-4 min-[681px]:py-3">
+      <p className="text-[9px] tracking-wide text-white/38 uppercase mweb:text-[11px] mweb:tracking-normal mweb:text-mw-text-3 mweb:normal-case min-[681px]:text-[13px] min-[681px]:font-medium min-[681px]:tracking-normal min-[681px]:text-mw-text-3 min-[681px]:normal-case">
         {label}
       </p>
-      <p className="mt-0.5 truncate font-medium text-white/82">{value}</p>
+      <p className="mt-0.5 truncate font-medium text-white/82 min-[681px]:mt-1 min-[681px]:font-bold min-[681px]:text-mw-text-1">{value}</p>
     </div>
   )
 }
@@ -3905,228 +3570,6 @@ function deckDrawFlightFromEvent(event: GameEvent): DeckDrawFlightState | null {
   return null
 }
 
-function TableChatPanel({
-  socket,
-  room,
-  messages,
-  squadMessages = [],
-  squadPlayerId = null,
-  players = [],
-  squadMemberIds = [],
-  selfPlayerId,
-  error,
-  collapsed = false,
-  onToggleCollapsed,
-  onSendMessage,
-  onStartVoteKick,
-  onCastVoteKick,
-  onKickSupporter,
-}: {
-  socket?: GameSocket | null
-  room: RoomSnapshot | null
-  messages: Array<ChatMessage>
-  squadMessages?: Array<ChatMessage>
-  squadPlayerId?: string | null
-  players?: Array<Player>
-  squadMemberIds?: Array<string>
-  selfPlayerId: string
-  error: string | null
-  collapsed?: boolean
-  onToggleCollapsed?: () => void
-  onSendMessage: (input: SendChatMessageInput) => void | Promise<boolean>
-  onStartVoteKick?: (targetPlayerId: string) => void
-  onCastVoteKick?: (voteKickId: string, choice: VoteKickChoice) => void
-  onKickSupporter?: (supporterPlayerId: string) => void
-}) {
-  const publicChat = usePublicChatControls(
-    socket,
-    room?.code ?? "",
-    players,
-    selfPlayerId
-  )
-  const {
-    replyToMessageId,
-    setReplyToMessageId,
-    sending,
-    applyMention,
-    changeText,
-    channel,
-    channelMessages,
-    mentionablePlayers,
-    publicMention,
-    send,
-    sendText,
-    setChannel,
-    setTray,
-    squadMention,
-    text,
-    tray,
-    unreadMessageCount,
-  } = useChannelChat({
-    messages,
-    squadMessages,
-    squadPlayerId,
-    players,
-    squadMemberIds,
-    selfPlayerId,
-    // Collapsed means nobody is reading, so unread piles up until reopened.
-    isReading: !collapsed,
-    onSendMessage,
-    onTyping: publicChat.onTyping,
-    onComposeEnd: publicChat.endCompose,
-  })
-
-  useEffect(() => {
-    if (collapsed) publicChat.onTyping(false)
-  }, [collapsed])
-  // The music panel sits over this slot; keep focus out of the hidden chat.
-  const musicOpen = useMusicPanel().open
-
-  if (collapsed) {
-    return (
-      <aside
-        data-music-anchor
-        inert={musicOpen}
-        className="hidden min-h-0 items-start justify-center rounded-2xl border border-white/10 bg-white/[0.035] p-1.5 shadow-[0_18px_56px_rgba(0,0,0,0.28)] lg:flex xl:items-start"
-      >
-        <button
-          type="button"
-          onClick={onToggleCollapsed}
-          title="Open match chat"
-          aria-label={
-            unreadMessageCount > 0
-              ? `Open match chat, ${unreadMessageCount} unread message${unreadMessageCount === 1 ? "" : "s"}`
-              : "Open match chat"
-          }
-          className="relative grid size-9 place-items-center rounded-full border border-white/10 bg-black/28 text-white/72 transition-[background-color,border-color,color] hover:border-white/20 hover:bg-white/[0.08] hover:text-white"
-        >
-          <MessageCircle className="size-4" strokeWidth={1.9} />
-          {unreadMessageCount > 0 && (
-            <span className="absolute -top-1 -right-1 grid min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[9px] font-semibold text-white tabular-nums shadow-[0_6px_16px_rgba(0,0,0,0.4)]">
-              {Math.min(unreadMessageCount, 99)}
-            </span>
-          )}
-        </button>
-      </aside>
-    )
-  }
-
-  return (
-    <aside
-      data-music-anchor
-      inert={musicOpen}
-      className="hidden min-h-0 flex-col overflow-hidden rounded-2xl border border-white/10 bg-white/[0.035] p-2 shadow-[0_18px_56px_rgba(0,0,0,0.28)] lg:flex xl:p-3"
-    >
-      <div className="flex shrink-0 items-center justify-between gap-3 px-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="grid size-8 shrink-0 place-items-center rounded-full border border-white/10 bg-black/28 text-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-            <MessageCircle className="size-4" strokeWidth={1.9} />
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-white/86">Match chat</h2>
-            <p className="text-[11px] text-white/42">
-              Emoji, GIFs, and quick roasts
-            </p>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span className="rounded-full border border-white/10 bg-black/26 px-2 py-1 text-[11px] text-white/52 tabular-nums">
-            {channelMessages.length}
-          </span>
-          {onToggleCollapsed && (
-            <button
-              type="button"
-              onClick={onToggleCollapsed}
-              title="Collapse match chat"
-              aria-label="Collapse match chat"
-              className="grid size-7 place-items-center rounded-full border border-white/10 bg-black/26 text-white/60 hover:border-white/20 hover:bg-white/[0.08] hover:text-white"
-            >
-              <PanelRightClose className="size-3.5" strokeWidth={1.9} />
-            </button>
-          )}
-        </div>
-      </div>
-
-      <ChatChannelTabs
-        channel={channel}
-        squadAvailable={Boolean(squadPlayerId)}
-        publicMention={publicMention}
-        squadMention={squadMention}
-        onChange={setChannel}
-      />
-
-      {channel === "squad" && squadPlayerId && (
-        <SquadRosterPanel
-          players={players}
-          squadPlayerId={squadPlayerId}
-          squadMemberIds={squadMemberIds}
-          selfPlayerId={selfPlayerId}
-          onKickSupporter={onKickSupporter}
-        />
-      )}
-
-      <ChatMessageList
-        messages={channelMessages}
-        onReply={channel === "public" ? setReplyToMessageId : undefined}
-        onReact={channel === "public" ? publicChat.react : undefined}
-        selfPlayerId={selfPlayerId}
-        players={players}
-        roomCode={room?.code ?? ""}
-        onVoteKick={onCastVoteKick}
-        className="mt-3 flex-1 pr-1"
-      />
-
-      <RoomErrorBanner
-        message={error}
-        className="mt-2 rounded-lg border border-red-400/20 bg-red-500/10 px-3 py-2 text-xs text-red-100 shadow-[0_12px_26px_rgba(0,0,0,0.22)]"
-      />
-
-      {channel === "public" && replyToMessageId && (
-        <ReplyPreview
-          message={messages.find((message) => message.id === replyToMessageId)}
-          unavailable={
-            !messages.some((message) => message.id === replyToMessageId)
-          }
-          onCancel={() => setReplyToMessageId(null)}
-        />
-      )}
-      {publicChat.error && (
-        <p role="alert" className="text-xs text-red-200">
-          {publicChat.error}
-        </p>
-      )}
-      {channel === "public" && publicChat.typingNames.length > 0 && (
-        <p
-          role="status"
-          className="animate-pulse text-xs text-white/60 motion-reduce:animate-none"
-        >
-          {publicChat.typingNames.join(", ")} typing…
-        </p>
-      )}
-      <ChatComposer
-        sending={sending}
-        text={text}
-        tray={tray}
-        roomCode={room?.code ?? ""}
-        players={players}
-        mentionablePlayers={mentionablePlayers}
-        voteKickTargets={voteKickTargetsForRoom(room, selfPlayerId)}
-        canStartVoteKick={
-          channel === "public" &&
-          Boolean(onStartVoteKick) &&
-          canPlayerStartVoteKick(room, selfPlayerId)
-        }
-        onApplyMention={applyMention}
-        onStartVoteKick={onStartVoteKick}
-        onTextChange={changeText}
-        onTrayChange={setTray}
-        onSend={send}
-        onSendText={sendText}
-      />
-    </aside>
-  )
-}
-
 function MobileChatSheet({
   socket,
   room,
@@ -4141,6 +3584,9 @@ function MobileChatSheet({
   onStartVoteKick,
   onCastVoteKick,
   onKickSupporter,
+  sheet,
+  voice,
+  side,
 }: {
   socket?: GameSocket | null
   room: RoomSnapshot | null
@@ -4155,6 +3601,24 @@ function MobileChatSheet({
   onStartVoteKick?: (targetPlayerId: string) => void
   onCastVoteKick?: (voteKickId: string, choice: VoteKickChoice) => void
   onKickSupporter?: (supporterPlayerId: string) => void
+  /**
+   * Mobile web: render as the shared Chat · Voice · Music sheet, opened and
+   * tabbed from outside (the table's top bar). Without it, the old trigger
+   * button and full-height chat sheet.
+   */
+  sheet?: ChatSheetControl
+  /** Needed with `sheet` for the Voice tab. */
+  voice?: RoomVoiceController
+  /**
+   * Desktop: the same Chat · Voice · Music, as the side column instead of a
+   * sheet. `sheet.open` then means "not folded away".
+   */
+  side?: {
+    collapsed: boolean
+    onCollapsedChange: (collapsed: boolean) => void
+    floating?: boolean
+    className?: string
+  }
 }) {
   const publicChat = usePublicChatControls(
     socket,
@@ -4162,7 +3626,9 @@ function MobileChatSheet({
     players,
     selfPlayerId
   )
-  const [open, setOpen] = useState(false)
+  const [localOpen, setOpen] = useState(false)
+  const open = sheet ? false : localOpen
+  const sheetReading = Boolean(sheet?.open && sheet.tab === "chat")
   const haptic = useWebHaptics()
   const {
     replyToMessageId,
@@ -4190,7 +3656,7 @@ function MobileChatSheet({
     players,
     squadMemberIds,
     selfPlayerId,
-    isReading: open,
+    isReading: sheet ? sheetReading : open,
     onBeforeSend: () => haptic.trigger("light"),
     onSendMessage,
     onTyping: publicChat.onTyping,
@@ -4200,6 +3666,180 @@ function MobileChatSheet({
   function openChat() {
     setOpen(true)
     markChannelRead()
+  }
+
+  const onUnreadChange = sheet?.onUnreadChange
+  useEffect(() => {
+    onUnreadChange?.(unreadMessageCount)
+  }, [unreadMessageCount, onUnreadChange])
+
+  useEffect(() => {
+    if (sheet && !sheetReading) publicChat.onTyping(false)
+  }, [Boolean(sheet), sheetReading])
+
+  if (sheet && (voice || side)) {
+    const avatarUrls = avatarsByPlayerId(room?.code ?? "", players)
+    const sendQuick = (input: SendChatMessageInput) => {
+      haptic.trigger("light")
+      void onSendMessage(
+        channel === "squad" && squadPlayerId
+          ? { ...input, channel: "squad" }
+          : input
+      )
+    }
+    const chat = (
+      <>
+        {squadPlayerId && (
+          <div className="flex shrink-0 flex-col gap-3 pb-2">
+            <ChatChannelSwitch
+              channel={channel}
+              publicMention={publicMention}
+              squadMention={squadMention}
+              onChange={(nextChannel) => {
+                setChannel(nextChannel)
+                markChannelRead(nextChannel)
+              }}
+            />
+            {channel === "squad" && (
+              <SquadRosterPanel
+                players={players}
+                squadPlayerId={squadPlayerId}
+                squadMemberIds={squadMemberIds}
+                selfPlayerId={selfPlayerId}
+                onKickSupporter={onKickSupporter}
+              />
+            )}
+          </div>
+        )}
+        <ChatMessageList
+          messages={channelMessages}
+          onReply={channel === "public" ? setReplyToMessageId : undefined}
+          onReact={channel === "public" ? publicChat.react : undefined}
+          selfPlayerId={selfPlayerId}
+          players={players}
+          roomCode={room?.code ?? ""}
+          onVoteKick={onCastVoteKick}
+          emptyState={<ChatEmptyState />}
+          renderAvatar={(message) => {
+            if (message.kind === "bot") return null
+            const author = players.find(
+              (candidate) => candidate.id === message.playerId
+            )
+            return (
+              <PlayerFace
+                player={author ?? { name: message.playerName }}
+                size={32}
+                alt=""
+                fallbackSrc={avatarUrls.get(message.playerId)}
+                className="mt-5"
+              />
+            )
+          }}
+          className="min-h-0 flex-1 pt-1 pb-3"
+        />
+        <RoomErrorBanner
+          message={error}
+          className="mb-2 shrink-0 rounded-mw-md bg-mw-red-tint px-3 py-2 text-[13px] text-mw-text-1"
+        />
+      </>
+    )
+    const chatFooter = (
+      <div className="flex flex-col gap-2">
+        {channel === "public" && replyToMessageId && (
+          <ReplyPreview
+            message={messages.find(
+              (message) => message.id === replyToMessageId
+            )}
+            unavailable={
+              !messages.some((message) => message.id === replyToMessageId)
+            }
+            onCancel={() => setReplyToMessageId(null)}
+          />
+        )}
+        {publicChat.error && (
+          <p role="alert" className="text-[13px] text-mw-danger">
+            {publicChat.error}
+          </p>
+        )}
+        {channel === "public" && publicChat.typingNames.length > 0 && (
+          <p
+            role="status"
+            className="text-[12px] text-mw-text-3 motion-safe:animate-pulse"
+          >
+            {publicChat.typingNames.join(", ")} typing…
+          </p>
+        )}
+        <QuickEmojiRow
+          emojis={CHAT_EMOJIS}
+          disabled={sending}
+          onSend={(emoji) => sendQuick({ kind: "emoji", body: emoji })}
+        />
+        <QuickPhraseRow
+          phrases={CHAT_PRESETS}
+          disabled={sending}
+          onSend={(phrase) => sendQuick({ kind: "preset", body: phrase })}
+        />
+        <ChatComposer
+          variant="mweb"
+          sending={sending}
+          text={text}
+          tray={tray}
+          roomCode={room?.code ?? ""}
+          players={players}
+          mentionablePlayers={mentionablePlayers}
+          voteKickTargets={voteKickTargetsForRoom(room, selfPlayerId)}
+          canStartVoteKick={
+            channel === "public" &&
+            Boolean(onStartVoteKick) &&
+            canPlayerStartVoteKick(room, selfPlayerId)
+          }
+          onApplyMention={applyMention}
+          onStartVoteKick={onStartVoteKick}
+          onTextChange={changeText}
+          onTrayChange={setTray}
+          onSend={send}
+          onSendText={sendText}
+        />
+      </div>
+    )
+    if (side) {
+      return (
+        <TableSidePanel
+          tab={sheet.tab}
+          onTabChange={sheet.onTabChange}
+          collapsed={side.collapsed}
+          onCollapsedChange={side.onCollapsedChange}
+          floating={side.floating}
+          className={side.className}
+          chatUnread={unreadMessageCount}
+          chatMentioned={publicMention || squadMention}
+          voice={voice}
+          players={players}
+          selfPlayerId={selfPlayerId}
+          fallbackAvatarFor={(playerId) => avatarUrls.get(playerId)}
+          chat={chat}
+          chatFooter={chatFooter}
+        />
+      )
+    }
+    if (!voice) return null
+    return (
+      <TableSheet
+        open={sheet.open}
+        onOpenChange={sheet.onOpenChange}
+        tab={sheet.tab}
+        onTabChange={sheet.onTabChange}
+        chatUnread={unreadMessageCount}
+        chatMentioned={publicMention || squadMention}
+        voice={voice}
+        players={players}
+        selfPlayerId={selfPlayerId}
+        fallbackAvatarFor={(playerId) => avatarUrls.get(playerId)}
+        more={sheet.more}
+        chat={chat}
+        chatFooter={chatFooter}
+      />
+    )
   }
 
   useEffect(() => {
@@ -4380,310 +4020,52 @@ function MobileChatSheet({
   )
 }
 
-function MobileSeatingRing({
-  room,
-  game,
-  selfPlayerId,
-  crownPlayerId,
-  voiceStates,
-  canTakeDrawPenalty,
-  onTakeDrawPenalty,
-  spectatingPlayerId,
-  supportCandidatePlayerIds,
-  onSpectatePlayer,
-}: {
-  room: RoomSnapshot
-  game: RoomSnapshot["game"]
-  selfPlayerId: string
-  crownPlayerId: string | null
-  voiceStates: RoomVoiceController["voiceStates"]
-  canTakeDrawPenalty: boolean
-  onTakeDrawPenalty: () => void
-  spectatingPlayerId: string | null
-  supportCandidatePlayerIds: Array<string>
-  onSpectatePlayer: (targetPlayerId: string) => void
+/**
+ * Desktop: Chat · Voice · Music as a side column (the phone's table sheet,
+ * laid out as a panel). Owns its tab and fold state unless they are passed
+ * in. Shared by the desktop table and the desktop lobby.
+ */
+function DesktopChatColumn({
+  tab: controlledTab,
+  onTabChange,
+  collapsed: controlledCollapsed,
+  onCollapsedChange,
+  floating = false,
+  className = "flex-1",
+  ...chat
+}: Omit<Parameters<typeof MobileChatSheet>[0], "sheet" | "side"> & {
+  tab?: TableSheetTab
+  onTabChange?: (tab: TableSheetTab) => void
+  collapsed?: boolean
+  onCollapsedChange?: (collapsed: boolean) => void
+  floating?: boolean
+  className?: string
 }) {
-  const ordered = orderPlayersAroundSelf(room.players, selfPlayerId)
-  const avatarUrls = avatarsByPlayerId(room.code, room.players)
-
-  if (ordered.length === 0) return null
-
-  const dense = ordered.length >= 7
-
+  const [localTab, setLocalTab] = useState<TableSheetTab>("chat")
+  const [localCollapsed, setLocalCollapsed] = useState(false)
+  const tab = controlledTab ?? localTab
+  const collapsed = controlledCollapsed ?? localCollapsed
+  const setTab = onTabChange ?? setLocalTab
+  const setCollapsed = onCollapsedChange ?? setLocalCollapsed
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-10 bottom-2 z-20">
-      {ordered.map((candidate, index) => {
-        const seat = mobileSeatPosition(index, ordered.length)
-        const state = game?.players.find(
-          (gamePlayer) => gamePlayer.playerId === candidate.id
-        )
-        const active = game?.turnPlayerId === candidate.id
-        const winnerPlacement = state?.winnerPlacement ?? null
-        const eliminated = Boolean(state?.eliminated)
-        const voteKicked = Boolean(state?.voteKicked)
-        const waiting = Boolean(state?.waiting)
-        const declaredUno = Boolean(state?.declaredUno)
-        const isYou = candidate.id === selfPlayerId
-        const voiceState = voiceStates[candidate.id]
-        const hasVoiceOn = Boolean(voiceState?.enabled)
-        const isMuted = !hasVoiceOn || Boolean(voiceState?.muted)
-        const isSpeaking = Boolean(voiceState?.speaking && !isMuted)
-        const drawStack =
-          game?.drawStack?.targetPlayerId === candidate.id
-            ? game.drawStack
-            : null
-        const handCount = state?.handCount ?? 0
-        const isWinner = winnerPlacement?.position === 1
-        const mobilePlacementCrown = placementCrownFor(
-          winnerPlacement?.position
-        )
-        const fadedOpacity =
-          eliminated || voteKicked || waiting || !candidate.connected
-        // A packed ring has no room for full names, but an empty nameplate
-        // makes seven identical seats unreadable — initials keep it legible.
-        const seatLabel = isYou
-          ? "You"
-          : dense
-            ? playerInitials(candidate.name)
-            : candidate.name
-        const spectators =
-          game?.supportLinks
-            .filter((link) => link.supportedPlayerId === candidate.id)
-            .map((link) => {
-              const supporter = room.players.find(
-                (player) => player.id === link.supporterPlayerId
-              )
-              if (!supporter) return null
-              return {
-                id: supporter.id,
-                name: supporter.name,
-                avatarUrl: avatarUrls.get(supporter.id) ?? PLAYER_AVATARS[0],
-              }
-            })
-            .filter(
-              (
-                spectator
-              ): spectator is {
-                id: string
-                name: string
-                avatarUrl: string
-              } => Boolean(spectator)
-            ) ?? []
-        const supporterCount = spectators.length
-        const supporterNames = spectators.map((spectator) => spectator.name)
-        const latestReaction = game?.avatarEmojiReactions
-          .slice()
-          .reverse()
-          .find(
-            (reaction) =>
-              (reaction.supportedPlayerId ?? reaction.playerId) === candidate.id
-          )
-
-        const isSpectated = spectatingPlayerId === candidate.id
-        const canSpectate = supportCandidatePlayerIds.includes(candidate.id)
-
-        const ringClass = isWinner
-          ? "ring-2 ring-amber-200/85 shadow-[0_0_22px_rgba(252,211,77,0.46)]"
-          : voteKicked
-            ? "ring-2 ring-red-300/90 shadow-[0_0_22px_rgba(248,113,113,0.5)]"
-            : waiting
-              ? "ring-2 ring-sky-300/75 shadow-[0_0_18px_rgba(125,211,252,0.28)]"
-              : isSpectated
-                ? "ring-2 ring-cyan-400/90 shadow-[0_0_22px_rgba(34,211,238,0.6)]"
-                : active
-                  ? "ring-2 ring-amber-200/80 shadow-[0_0_22px_rgba(252,211,77,0.42)]"
-                  : declaredUno
-                    ? "ring-2 ring-yellow-200/65 shadow-[0_0_18px_rgba(250,204,21,0.32)]"
-                    : isYou
-                      ? "ring-2 ring-sky-200/55 shadow-[0_0_18px_rgba(125,211,252,0.24)]"
-                      : "ring-1 ring-white/14"
-
-        return (
-          <div
-            key={candidate.id}
-            data-seat-player-id={candidate.id}
-            onClick={() => {
-              if (canSpectate) {
-                onSpectatePlayer(candidate.id)
-              }
-            }}
-            className={
-              "absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center transition-[opacity,transform] duration-300 " +
-              (dense ? "w-[52px]" : "w-[60px]") +
-              " " +
-              (fadedOpacity ? "opacity-55" : "opacity-100") +
-              " " +
-              (canSpectate
-                ? "pointer-events-auto cursor-pointer hover:scale-105"
-                : "")
-            }
-            style={{
-              left: `${seat.left}%`,
-              top: `${seat.top}%`,
-              zIndex: active || isWinner ? 3 : isYou ? 2 : 1,
-            }}
-          >
-            <div
-              className={
-                // Round to match the avatar inside it — a square frame around a
-                // circular portrait left visible corners.
-                "relative grid place-items-center rounded-full border bg-white/[0.06] text-white/82 transition-transform duration-300 " +
-                (dense ? "size-8" : "size-9") +
-                " " +
-                ringClass +
-                " " +
-                (active || isWinner
-                  ? "scale-110 border-amber-200/65"
-                  : "border-white/10")
-              }
-            >
-              <ReactionAvatarContent
-                reaction={latestReaction ?? null}
-                emojiClassName={dense ? "text-xl" : "text-2xl"}
-                fallback={
-                  voteKicked ? (
-                    <X className="size-4 text-red-100" strokeWidth={2.4} />
-                  ) : waiting ? (
-                    <Clock className="size-4 text-sky-100" strokeWidth={2.2} />
-                  ) : winnerPlacement && !isWinner ? (
-                    <Trophy className="size-4" strokeWidth={2.1} />
-                  ) : (
-                    <PlayerAvatar
-                      name={candidate.name}
-                      src={avatarUrls.get(candidate.id) ?? PLAYER_AVATARS[0]!}
-                      className="size-full rounded-[inherit] object-cover"
-                      initialsClassName={dense ? "text-[10px]" : "text-[11px]"}
-                    />
-                  )
-                }
-              />
-              <span
-                className={
-                  "absolute -top-1.5 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full border px-1 text-[9px] font-semibold tabular-nums shadow-[0_4px_10px_rgba(0,0,0,0.32)] " +
-                  (declaredUno && !winnerPlacement && !eliminated
-                    ? "border-yellow-100/45 bg-yellow-300/20 text-yellow-50"
-                    : "border-white/14 bg-neutral-950/95 text-white/80")
-                }
-              >
-                {winnerPlacement
-                  ? `#${winnerPlacement.position}`
-                  : waiting
-                    ? "Next"
-                    : declaredUno
-                      ? "UNO"
-                      : handCount}
-              </span>
-              {supporterCount > 0 && (
-                <span
-                  className="absolute -bottom-1.5 -left-1.5 inline-flex items-center gap-0.5 rounded-full border border-white/12 bg-black/45 px-1 py-0.5 text-[8px] font-semibold text-white/62 shadow-[0_4px_10px_rgba(0,0,0,0.22)] backdrop-blur-md"
-                  title={
-                    supporterNames.length > 0
-                      ? `Spectating: ${supporterNames.join(", ")}`
-                      : `${supporterCount} spectating`
-                  }
-                >
-                  <Eye className="size-2.5" strokeWidth={2.4} />
-                  <span className="tabular-nums">{supporterCount}</span>
-                </span>
-              )}
-              {/* Left of centre so it clears the placement badge pinned to
-                  the top-right corner. */}
-              {(mobilePlacementCrown || candidate.id === crownPlayerId) && (
-                <PlacementCrown
-                  placement={mobilePlacementCrown ?? 1}
-                  className="absolute -top-4 -left-2 z-20 h-6 w-8 -rotate-12"
-                  title={
-                    mobilePlacementCrown ? undefined : "Won the last match"
-                  }
-                />
-              )}
-              <span
-                className={
-                  "absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full border bg-neutral-950/95 transition-[border-color,color] " +
-                  (isSpeaking
-                    ? "border-emerald-300 text-white"
-                    : hasVoiceOn && !isMuted
-                      ? "border-white/20 text-white/72"
-                      : "border-white/12 text-white/32")
-                }
-                aria-label={
-                  isSpeaking
-                    ? "Speaking"
-                    : hasVoiceOn && !isMuted
-                      ? "Voice on"
-                      : "Mic off"
-                }
-              >
-                {hasVoiceOn && !isMuted ? (
-                  <Mic className="size-2.5" strokeWidth={2.4} />
-                ) : (
-                  <MicOff className="size-2.5" strokeWidth={2.4} />
-                )}
-              </span>
-            </div>
-            <p
-              className={
-                "mt-0.5 w-full truncate text-center font-medium " +
-                (dense ? "text-[9px] tracking-wide" : "text-[10px]") +
-                " " +
-                (active ? "text-amber-50" : "text-white/78")
-              }
-              title={candidate.name}
-            >
-              {seatLabel}
-            </p>
-            {spectators.length > 0 && (
-              <div
-                className="mt-0.5 flex max-w-[84px] flex-wrap justify-center gap-0.5"
-                title={`Spectating: ${spectators.map((spectator) => spectator.name).join(", ")}`}
-              >
-                {spectators.slice(0, 3).map((spectator) => (
-                  <span
-                    key={spectator.id}
-                    className="inline-flex max-w-full items-center gap-0.5 rounded-full border border-white/12 bg-white/[0.06] py-0.5 pr-1 pl-0.5 text-[8px] font-medium text-white/68"
-                  >
-                    <img
-                      src={spectator.avatarUrl}
-                      alt=""
-                      className="size-3 shrink-0 rounded-full object-cover"
-                      draggable={false}
-                    />
-                    <span className="truncate">{spectator.name}</span>
-                  </span>
-                ))}
-              </div>
-            )}
-            {drawStack && (
-              <div className="pointer-events-auto absolute -bottom-1.5 flex items-center gap-1 rounded-full border border-white/14 bg-neutral-950 px-1.5 py-0.5 text-[9px] font-semibold text-red-100 shadow-[0_8px_18px_rgba(0,0,0,0.32)]">
-                +{drawStack.amount}
-                {canTakeDrawPenalty && (
-                  <button
-                    type="button"
-                    onClick={onTakeDrawPenalty}
-                    className="rounded-full bg-white px-1 py-px text-[8px] font-semibold text-neutral-950"
-                  >
-                    Take
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )
-      })}
-    </div>
+    <MobileChatSheet
+      {...chat}
+      sheet={{
+        open: !collapsed,
+        onOpenChange: (open) => setCollapsed(!open),
+        tab,
+        onTabChange: setTab,
+        more: null,
+        onUnreadChange: () => {},
+      }}
+      side={{
+        collapsed,
+        onCollapsedChange: setCollapsed,
+        floating,
+        className,
+      }}
+    />
   )
-}
-
-function mobileSeatPosition(index: number, total: number) {
-  const count = Math.max(total, 1)
-  const angle = Math.PI / 2 + (index * Math.PI * 2) / count
-  const xRadius = count <= 2 ? 0 : count >= 7 ? 43 : 41
-  const yRadius = count >= 7 ? 41 : 39
-
-  return {
-    left: 50 + Math.cos(angle) * xRadius,
-    top: 50 + Math.sin(angle) * yRadius,
-  }
 }
 
 function SquadRosterPanel({
@@ -4804,6 +4186,8 @@ function ChatMessageList({
   roomCode,
   onVoteKick,
   emptyVariant = "panel",
+  emptyState: customEmptyState,
+  renderAvatar,
   className,
 }: {
   onReply?: (id: string) => void
@@ -4814,6 +4198,10 @@ function ChatMessageList({
   roomCode: string
   onVoteKick?: (voteKickId: string, choice: VoteKickChoice) => void
   emptyVariant?: "panel" | "sheet"
+  /** Replaces the built-in empty state (the mobile table sheet). */
+  emptyState?: ReactNode
+  /** A face beside each bubble (the mobile table sheet). */
+  renderAvatar?: (message: ChatMessage, isSelf: boolean) => ReactNode
   className?: string
 }) {
   const { listRef, onScroll, unread, latest, reveal } = useReadingScroll(
@@ -4903,7 +4291,7 @@ function ChatMessageList({
         }
       >
         {messages.length === 0
-          ? emptyState
+          ? (customEmptyState ?? emptyState)
           : messages.map((message) => (
               <div
                 key={message.id}
@@ -4925,6 +4313,10 @@ function ChatMessageList({
                   players={players}
                   roomCode={roomCode}
                   onVoteKick={onVoteKick}
+                  avatar={renderAvatar?.(
+                    message,
+                    message.playerId === selfPlayerId
+                  )}
                   replyPreview={
                     message.replyToMessageId ? (
                       <ReplyPreview
@@ -4991,6 +4383,7 @@ function ChatComposer({
   voteKickTargets = [],
   canStartVoteKick = false,
   comfortable = false,
+  variant = "default",
   onApplyMention,
   onStartVoteKick,
   onTextChange,
@@ -5007,6 +4400,8 @@ function ChatComposer({
   voteKickTargets?: Array<VoteKickTarget>
   canStartVoteKick?: boolean
   comfortable?: boolean
+  /** "mweb": the mobile table sheet's input pill with a round send button. */
+  variant?: "default" | "mweb"
   onApplyMention?: (
     player: Player,
     range: { start: number; end: number }
@@ -5081,6 +4476,148 @@ function ChatComposer({
     })
     setDismissedMentionStart(null)
     setPendingCaret(nextCaret)
+  }
+
+  function handleComposerKeyDown(
+    event: ReactKeyboardEvent<HTMLTextAreaElement>
+  ) {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
+      return
+    if (mentionOpen && mentionMatches.length > 0) {
+      if (event.key === "ArrowDown") {
+        event.preventDefault()
+        setHighlightIndex((current) => (current + 1) % mentionMatches.length)
+        return
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault()
+        setHighlightIndex(
+          (current) =>
+            (current - 1 + mentionMatches.length) % mentionMatches.length
+        )
+        return
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault()
+        const selected = mentionMatches[safeHighlight] ?? mentionMatches[0]
+        selectMention(selected)
+        return
+      }
+      if (event.key === "Escape") {
+        event.preventDefault()
+        setDismissedMentionStart(activeMention!.start)
+        return
+      }
+    }
+    if (
+      event.key !== "Enter" ||
+      event.shiftKey ||
+      event.repeat ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey
+    )
+      return
+    event.preventDefault()
+    onSendText()
+  }
+
+  if (variant === "mweb") {
+    const toolClass =
+      "relative grid size-12 shrink-0 touch-manipulation place-items-center rounded-full outline-none transition-[background-color,color,transform] duration-(--mw-dur-fast) active:scale-[0.94] focus-visible:ring-2 focus-visible:ring-white/30 disabled:opacity-35 [&_svg]:size-5"
+    return (
+      <div className="flex shrink-0 flex-col gap-2">
+        {mentionOpen ? (
+          <MentionSuggestionList
+            players={mentionMatches}
+            avatarUrls={avatarUrls}
+            highlightIndex={safeHighlight}
+            query={activeMention.query}
+            onHighlight={setHighlightIndex}
+            onSelect={selectMention}
+          />
+        ) : tray === "voteKick" ? (
+          <div className="rounded-mw-lg bg-mw-surface-2 p-3">
+            <VoteKickTargetTray
+              targets={voteKickTargets}
+              roomCode={roomCode}
+              onSelect={(targetPlayerId) => {
+                onStartVoteKick?.(targetPlayerId)
+                onTrayChange(null)
+              }}
+            />
+          </div>
+        ) : tray === "gifs" ? (
+          <ChatQuickTray tray="gifs" comfortable onSend={sendQuick} />
+        ) : null}
+
+        <div className="flex items-end gap-2">
+          <button
+            type="button"
+            onClick={() => toggleTray("gifs")}
+            aria-label={tray === "gifs" ? "Hide GIFs" : "Show GIFs"}
+            aria-pressed={tray === "gifs" && !mentionOpen}
+            className={
+              toolClass +
+              (tray === "gifs" && !mentionOpen
+                ? " bg-mw-selected text-mw-on-selected"
+                : " bg-mw-surface-2 text-mw-text-2")
+            }
+          >
+            <ImageIcon strokeWidth={2} />
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleTray("voteKick")}
+            disabled={!canStartVoteKick}
+            aria-label={
+              tray === "voteKick" ? "Hide kick vote" : "Start a kick vote"
+            }
+            aria-pressed={tray === "voteKick" && !mentionOpen}
+            className={
+              toolClass +
+              (tray === "voteKick" && !mentionOpen
+                ? " bg-mw-selected text-mw-on-selected"
+                : " bg-mw-surface-2 text-mw-text-2")
+            }
+          >
+            <SportShoe strokeWidth={2} />
+          </button>
+          <div className="flex min-h-12 min-w-0 flex-1 items-end rounded-[24px] bg-mw-surface-2 shadow-[0_0_0_1px_var(--mw-hairline)] transition-[box-shadow] duration-(--mw-dur-fast) focus-within:shadow-[0_0_0_1.5px_var(--mw-hairline-strong)]">
+            <textarea
+              ref={textareaRef}
+              value={text}
+              onChange={(event) => {
+                onTextChange(event.target.value)
+                setCaret(event.target.selectionStart)
+                setDismissedMentionStart(null)
+              }}
+              onClick={syncCaretFromTextarea}
+              onKeyUp={syncCaretFromTextarea}
+              onSelect={syncCaretFromTextarea}
+              onKeyDown={handleComposerKeyDown}
+              data-chat-composer
+              rows={1}
+              maxLength={240}
+              aria-label="Message"
+              placeholder="Say something"
+              enterKeyHint="send"
+              className="max-h-24 min-h-12 min-w-0 flex-1 resize-none bg-transparent py-[13px] pr-1 pl-5 text-[16px] leading-[22px] text-mw-text-1 outline-none [field-sizing:content] placeholder:text-mw-text-4"
+            />
+            <button
+              type="button"
+              onClick={onSendText}
+              disabled={sending || !text.trim()}
+              aria-label={sending ? "Sending message" : "Send message"}
+              aria-busy={sending}
+              className="relative m-1 grid size-10 shrink-0 touch-manipulation place-items-center rounded-full bg-mw-primary text-mw-on-primary transition-[opacity,transform] duration-(--mw-dur-fast) before:absolute before:-inset-1 before:content-[''] active:scale-[0.92] disabled:bg-mw-surface-3 disabled:text-mw-text-4"
+            >
+              <ArrowUp className="size-[18px]" strokeWidth={2.4} />
+            </button>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -5584,6 +5121,7 @@ function ChatMessageBubble({
   onVoteKick,
   replyPreview,
   actions,
+  avatar,
 }: {
   message: ChatMessage
   isSelf: boolean
@@ -5593,6 +5131,8 @@ function ChatMessageBubble({
   onVoteKick?: (voteKickId: string, choice: VoteKickChoice) => void
   replyPreview?: ReactNode
   actions?: ReactNode
+  /** Optional face beside the bubble; sits on the outer edge. */
+  avatar?: ReactNode
 }) {
   if (message.kind === "bot") {
     return (
@@ -5612,6 +5152,7 @@ function ChatMessageBubble({
           "flex items-start gap-1.5 " + (isSelf ? "flex-row-reverse" : "")
         }
       >
+        {avatar}
         <div className="w-[240px] max-w-[calc(100%-2.25rem)] min-w-0">
           <ChatMessageMeta message={message} isSelf={isSelf} />
           {replyPreview}
@@ -5635,6 +5176,7 @@ function ChatMessageBubble({
           "flex items-start gap-1.5 " + (isSelf ? "flex-row-reverse" : "")
         }
       >
+        {avatar}
         <div className="w-[180px] max-w-[calc(100%-2.25rem)] min-w-0">
           <ChatMessageMeta message={message} isSelf={isSelf} />
           {replyPreview}
@@ -5662,9 +5204,10 @@ function ChatMessageBubble({
         "flex items-start gap-1.5 " + (isSelf ? "flex-row-reverse" : "")
       }
     >
+      {avatar}
       <div
         className={
-          "max-w-[calc(100%-2.25rem)] min-w-0 " +
+          "max-w-[calc(100%-2.25rem)] min-w-0 mweb:flex mweb:flex-col " +
           (isSelf ? "items-end" : "items-start")
         }
       >
@@ -6066,7 +5609,7 @@ function ChatMessageMeta({
   return (
     <div
       className={
-        "mb-1 flex items-center gap-1.5 px-1 text-[11px] font-medium text-white/60 " +
+        "mb-1 flex items-center gap-1.5 px-1 text-[11px] font-medium text-white/60 mweb:h-4 mweb:px-0 mweb:leading-4 " +
         (isSelf ? "justify-end" : "justify-start")
       }
     >
@@ -6101,7 +5644,14 @@ function useSecondTick(active: boolean) {
   return now
 }
 
-function FirstPlaceCelebration({ playerName }: { playerName: string }) {
+function FirstPlaceCelebration({
+  playerName,
+  player,
+}: {
+  playerName: string
+  /** Desktop shows the winner's 3D face; the phone keeps the crown badge. */
+  player?: Player
+}) {
   // Centred on the table itself rather than the viewport — a win belongs over
   // the board, not floating somewhere above it.
   const [tableRect, setTableRect] = useState<{
@@ -6159,23 +5709,40 @@ function FirstPlaceCelebration({ playerName }: { playerName: string }) {
         }
       >
         <div
-          className="flex max-w-[calc(100vw-2rem)] min-w-[280px] items-center gap-4 rounded-2xl border border-amber-100/38 bg-neutral-950/86 px-5 py-4 shadow-[0_24px_80px_rgba(0,0,0,0.48),0_0_70px_rgba(251,191,36,0.22)] backdrop-blur-md"
+          className="flex max-w-[calc(100vw-2rem)] min-w-[280px] items-center gap-4 rounded-2xl border border-amber-100/38 bg-neutral-950/86 px-5 py-4 shadow-[0_24px_80px_rgba(0,0,0,0.48),0_0_70px_rgba(251,191,36,0.22)] backdrop-blur-md mweb:min-w-[232px] mweb:flex-col mweb:gap-3 mweb:rounded-mw-xl mweb:border-0 mweb:bg-mw-surface-1/92 mweb:px-8 mweb:pt-7 mweb:pb-6 mweb:text-center mweb:shadow-[var(--mw-shadow-pop),0_0_80px_rgb(246_195_59/0.22)] mweb:ring-1 mweb:ring-mw-hairline min-[681px]:min-w-[300px] min-[681px]:flex-col min-[681px]:gap-4 min-[681px]:rounded-mw-xl min-[681px]:border-0 min-[681px]:bg-mw-surface-1/94 min-[681px]:px-12 min-[681px]:pt-9 min-[681px]:pb-8 min-[681px]:text-center min-[681px]:font-mw min-[681px]:shadow-[var(--mw-shadow-pop),0_0_96px_rgb(246_195_59/0.2)] min-[681px]:ring-1 min-[681px]:ring-mw-hairline"
           style={{
             animation:
               "uno-trophy-pop 3.4s cubic-bezier(0.16, 1, 0.3, 1) forwards",
           }}
         >
-          <div className="relative grid size-16 shrink-0 place-items-center">
+          <div
+            className={
+              "relative grid size-16 shrink-0 place-items-center" +
+              (player ? " min-[681px]:hidden" : "")
+            }
+          >
             <CrownBadge className="size-16" />
-            <span className="absolute -bottom-1 rounded-full border border-amber-100/50 bg-neutral-950 px-2 py-0.5 text-[11px] font-bold text-amber-100">
+            <span className="absolute -bottom-1 rounded-full border border-amber-100/50 bg-neutral-950 px-2 py-0.5 text-[11px] font-bold text-amber-100 mweb:border-0 mweb:bg-mw-yellow mweb:text-black min-[681px]:border-0 min-[681px]:bg-mw-yellow min-[681px]:text-black">
               #1
             </span>
           </div>
+          {player && (
+            <div className="relative hidden shrink-0 place-items-center pt-5 min-[681px]:grid">
+              <PlacementCrown
+                placement={1}
+                className="absolute top-0 left-1/2 z-10 size-9 -translate-x-1/2 -rotate-6"
+              />
+              <PlayerFace player={player} size={112} />
+              <span className="absolute -bottom-1 rounded-full bg-mw-yellow px-2.5 py-0.5 text-[13px] font-[800] text-black">
+                #1
+              </span>
+            </div>
+          )}
           <div className="min-w-0">
-            <p className="text-xs font-semibold tracking-[0.16em] text-amber-100/70 uppercase">
+            <p className="text-xs font-semibold tracking-[0.16em] text-amber-100/70 uppercase mweb:text-[12px] mweb:tracking-[0.14em] mweb:text-mw-yellow min-[681px]:text-[13px] min-[681px]:font-[800] min-[681px]:tracking-[0.14em] min-[681px]:text-mw-yellow">
               First place
             </p>
-            <p className="mt-1 truncate text-xl font-semibold text-white">
+            <p className="mt-1 truncate text-xl font-semibold text-white mweb:text-[26px] mweb:leading-8 mweb:tracking-[-0.02em] min-[681px]:text-[34px] min-[681px]:leading-10 min-[681px]:font-[800] min-[681px]:tracking-[-0.02em] min-[681px]:text-mw-text-1">
               {playerName}
             </p>
           </div>
@@ -6277,523 +5844,6 @@ function SideCannonConfetti() {
   )
 }
 
-function TableSeatRing({
-  room,
-  game,
-  selfPlayerId,
-  crownPlayerId,
-  canTakeDrawPenalty,
-  onTakeDrawPenalty,
-  compact,
-  voiceStates,
-  isSelfEliminated,
-  spectatingPlayerId,
-  supportCandidatePlayerIds,
-  onSpectatePlayer,
-}: {
-  room: RoomSnapshot
-  game: RoomSnapshot["game"]
-  selfPlayerId: string
-  crownPlayerId: string | null
-  canTakeDrawPenalty: boolean
-  onTakeDrawPenalty: () => void
-  compact: boolean
-  voiceStates: RoomVoiceController["voiceStates"]
-  isSelfEliminated: boolean
-  spectatingPlayerId: string | null
-  supportCandidatePlayerIds: Array<string>
-  onSpectatePlayer: (targetPlayerId: string) => void
-}) {
-  const players = orderPlayersAroundSelf(room.players, selfPlayerId)
-  const avatarUrls = avatarsByPlayerId(room.code, room.players)
-
-  return (
-    <div className="pointer-events-none absolute inset-0 z-20">
-      {players.map((candidate, index) => {
-        const seat = tableSeatPosition(index, players.length, compact)
-        const state = game?.players.find(
-          (gamePlayer) => gamePlayer.playerId === candidate.id
-        )
-
-        return (
-          <TableAvatarSeat
-            key={candidate.id}
-            player={candidate}
-            avatarUrl={avatarUrls.get(candidate.id) ?? PLAYER_AVATARS[0]}
-            handCount={state?.handCount ?? 0}
-            supporterCount={
-              game?.supportLinks.filter(
-                (link) => link.supportedPlayerId === candidate.id
-              ).length ?? 0
-            }
-            spectators={
-              game?.supportLinks
-                .filter((link) => link.supportedPlayerId === candidate.id)
-                .map((link) => {
-                  const supporter = room.players.find(
-                    (player) => player.id === link.supporterPlayerId
-                  )
-                  if (!supporter) return null
-                  return {
-                    id: supporter.id,
-                    name: supporter.name,
-                    avatarUrl:
-                      avatarUrls.get(supporter.id) ?? PLAYER_AVATARS[0],
-                  }
-                })
-                .filter(
-                  (
-                    spectator
-                  ): spectator is {
-                    id: string
-                    name: string
-                    avatarUrl: string
-                  } => Boolean(spectator)
-                ) ?? []
-            }
-            latestReaction={
-              game?.avatarEmojiReactions
-                .slice()
-                .reverse()
-                .find(
-                  (reaction) =>
-                    (reaction.supportedPlayerId ?? reaction.playerId) ===
-                    candidate.id
-                ) ?? null
-            }
-            active={game?.turnPlayerId === candidate.id}
-            declaredUno={Boolean(state?.declaredUno)}
-            eliminated={Boolean(state?.eliminated)}
-            voteKicked={Boolean(state?.voteKicked)}
-            waiting={Boolean(state?.waiting)}
-            winnerPlacement={state?.winnerPlacement ?? null}
-            connected={candidate.connected}
-            isYou={candidate.id === selfPlayerId}
-            wearsCrown={candidate.id === crownPlayerId}
-            isStaging={game?.stagedPlay?.playerId === candidate.id}
-            voiceState={voiceStates[candidate.id]}
-            drawStack={
-              game?.drawStack?.targetPlayerId === candidate.id
-                ? game.drawStack
-                : null
-            }
-            canTakeDrawPenalty={Boolean(
-              canTakeDrawPenalty &&
-              game?.drawStack?.targetPlayerId === candidate.id
-            )}
-            onTakeDrawPenalty={onTakeDrawPenalty}
-            left={seat.left}
-            top={seat.top}
-            isSelfEliminated={isSelfEliminated}
-            isSpectated={spectatingPlayerId === candidate.id}
-            canChooseSupport={supportCandidatePlayerIds.includes(candidate.id)}
-            onSpectatePlayer={onSpectatePlayer}
-          />
-        )
-      })}
-    </div>
-  )
-}
-
-function ReactionAvatarContent({
-  reaction,
-  emojiClassName,
-  fallback,
-}: {
-  reaction:
-    | NonNullable<RoomSnapshot["game"]>["avatarEmojiReactions"][number]
-    | null
-  emojiClassName: string
-  fallback: ReactNode
-}) {
-  const [display, setDisplay] = useState<{ id: string; body: string } | null>(
-    null
-  )
-  const [fading, setFading] = useState(false)
-  // Reactions persist in the snapshot; skip whatever was already there on mount
-  const seenIdRef = useRef<string | null>(reaction?.id ?? null)
-  const lastShownAtRef = useRef(0)
-  const holdTimerRef = useRef<number | null>(null)
-  const fadeTimerRef = useRef<number | null>(null)
-
-  useEffect(() => {
-    if (!reaction) return
-    if (seenIdRef.current === reaction.id) return
-    seenIdRef.current = reaction.id
-
-    const now = Date.now()
-    const rapid = now - lastShownAtRef.current < 2000
-    lastShownAtRef.current = now
-
-    if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current)
-    if (fadeTimerRef.current) window.clearTimeout(fadeTimerRef.current)
-    setDisplay({ id: reaction.id, body: reaction.body })
-    setFading(false)
-
-    holdTimerRef.current = window.setTimeout(
-      () => {
-        setFading(true)
-        fadeTimerRef.current = window.setTimeout(() => {
-          setDisplay(null)
-          setFading(false)
-        }, 500)
-      },
-      rapid ? 2000 : 5000
-    )
-  }, [reaction])
-
-  useEffect(
-    () => () => {
-      if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current)
-      if (fadeTimerRef.current) window.clearTimeout(fadeTimerRef.current)
-    },
-    []
-  )
-
-  if (!display) return <>{fallback}</>
-
-  return (
-    <span
-      key={display.id}
-      className={
-        "pointer-events-none animate-[seat-reaction-pop_0.35s_cubic-bezier(0.2,0,0,1)] leading-none transition-opacity duration-500 " +
-        (fading ? "opacity-0" : "opacity-100") +
-        " " +
-        emojiClassName
-      }
-      aria-label={`Reacted ${display.body}`}
-    >
-      {display.body}
-    </span>
-  )
-}
-
-function TableAvatarSeat({
-  player,
-  avatarUrl,
-  handCount,
-  supporterCount,
-  spectators,
-  latestReaction,
-  active,
-  declaredUno,
-  eliminated,
-  voteKicked,
-  waiting,
-  winnerPlacement,
-  connected,
-  isYou,
-  wearsCrown,
-  isStaging,
-  voiceState,
-  drawStack,
-  canTakeDrawPenalty,
-  onTakeDrawPenalty,
-  left,
-  top,
-  isSelfEliminated,
-  isSpectated,
-  canChooseSupport,
-  onSpectatePlayer,
-}: {
-  player: Player
-  avatarUrl: string
-  handCount: number
-  supporterCount: number
-  spectators: Array<{ id: string; name: string; avatarUrl: string }>
-  latestReaction:
-    | NonNullable<RoomSnapshot["game"]>["avatarEmojiReactions"][number]
-    | null
-  active: boolean
-  declaredUno: boolean
-  eliminated: boolean
-  voteKicked: boolean
-  waiting: boolean
-  winnerPlacement: NonNullable<
-    NonNullable<RoomSnapshot["game"]>["players"][number]["winnerPlacement"]
-  > | null
-  connected: boolean
-  isYou: boolean
-  /** Won the previous match: seats the table and starts the next one. */
-  wearsCrown?: boolean
-  isStaging: boolean
-  voiceState?: RoomVoiceController["voiceStates"][string]
-  drawStack: NonNullable<RoomSnapshot["game"]>["drawStack"] | null
-  canTakeDrawPenalty: boolean
-  onTakeDrawPenalty: () => void
-  left: number
-  top: number
-  isSelfEliminated?: boolean
-  isSpectated?: boolean
-  canChooseSupport?: boolean
-  onSpectatePlayer?: (targetPlayerId: string) => void
-}) {
-  const placementText = winnerPlacement
-    ? `${ordinalLabel(winnerPlacement.position)} place`
-    : null
-  const isFirstPlace = winnerPlacement?.position === 1
-  const placementCrown = placementCrownFor(winnerPlacement?.position)
-  const isUno = declaredUno && !winnerPlacement && !eliminated && !waiting
-  const supporterNames = spectators.map((spectator) => spectator.name)
-  const hasVoiceOn = Boolean(voiceState?.enabled)
-  const isMuted = !hasVoiceOn || Boolean(voiceState?.muted)
-  const isSpeaking = Boolean(voiceState?.speaking && !isMuted)
-
-  const canSpectate = Boolean(
-    canChooseSupport &&
-    isSelfEliminated &&
-    !isYou &&
-    !eliminated &&
-    !voteKicked &&
-    !waiting &&
-    !winnerPlacement
-  )
-
-  return (
-    <div
-      data-seat-player-id={player.id}
-      onClick={() => {
-        if (canSpectate) {
-          onSpectatePlayer?.(player.id)
-        }
-      }}
-      className={
-        "absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 transition-[opacity,transform,filter] duration-300 " +
-        (winnerPlacement
-          ? "opacity-100"
-          : eliminated || voteKicked || waiting || !connected
-            ? "opacity-45"
-            : "opacity-100") +
-        " " +
-        (canSpectate
-          ? "pointer-events-auto cursor-pointer hover:scale-[1.03]"
-          : "")
-      }
-      style={{ left: `${left}%`, top: `${top}%` }}
-    >
-      <div
-        className={
-          "relative z-10 flex min-w-[72px] items-center gap-1.5 rounded-xl border px-1.5 py-1.5 shadow-[0_12px_30px_rgba(0,0,0,0.28)] backdrop-blur-md transition-[background-color,border-color,box-shadow,transform] duration-300 sm:min-w-[144px] sm:gap-2 sm:rounded-2xl sm:px-2.5 sm:py-2 " +
-          (winnerPlacement
-            ? isFirstPlace
-              ? "border-amber-200/80 bg-amber-200/20 shadow-[0_0_0_1px_rgba(252,211,77,0.3),0_0_46px_rgba(252,211,77,0.34),0_18px_38px_rgba(0,0,0,0.34)]"
-              : "border-white/18 bg-white/[0.075]"
-            : voteKicked
-              ? "border-red-300/60 bg-red-500/14 shadow-[0_0_0_1px_rgba(248,113,113,0.28),0_0_42px_rgba(248,113,113,0.28),0_18px_38px_rgba(0,0,0,0.34)]"
-              : waiting
-                ? "border-sky-200/45 bg-sky-400/12 shadow-[0_0_0_1px_rgba(125,211,252,0.18),0_0_32px_rgba(125,211,252,0.18),0_18px_38px_rgba(0,0,0,0.34)]"
-                : isSpectated
-                  ? "scale-[1.03] border-cyan-400 bg-cyan-950/20 shadow-[0_0_0_1px_rgba(34,211,238,0.3),0_0_42px_rgba(34,211,238,0.4),0_18px_38px_rgba(0,0,0,0.34)]"
-                  : isUno
-                    ? "scale-[1.03] border-yellow-200/75 bg-red-500/[0.14] shadow-[0_0_0_1px_rgba(250,204,21,0.26),0_0_44px_rgba(239,68,68,0.28),0_18px_38px_rgba(0,0,0,0.34)]"
-                    : active
-                      ? "scale-[1.03] border-amber-200/70 bg-amber-200/16 shadow-[0_0_0_1px_rgba(252,211,77,0.25),0_0_42px_rgba(252,211,77,0.36),0_18px_38px_rgba(0,0,0,0.34)]"
-                      : isStaging
-                        ? "border-sky-200/45 bg-sky-300/12"
-                        : "border-white/12 bg-black/38")
-        }
-      >
-        {supporterCount > 0 && (
-          <div
-            className="absolute -top-2 -left-2 inline-flex items-center gap-1 rounded-full border border-white/12 bg-black/45 px-1.5 py-0.5 text-[10px] font-semibold text-white/65 shadow-[0_8px_18px_rgba(0,0,0,0.2)] backdrop-blur-md"
-            title={
-              supporterNames.length > 0
-                ? `Spectating: ${supporterNames.join(", ")}`
-                : `${supporterCount} spectating`
-            }
-          >
-            <Eye className="size-3" strokeWidth={2.2} />
-            <span className="tabular-nums">{supporterCount}</span>
-          </div>
-        )}
-        {/* The crown belongs on the head, so it hangs off the avatar rather
-            than floating over the whole card. */}
-        <div className="relative shrink-0">
-          {placementCrown && (
-            <PlacementCrown
-              placement={placementCrown}
-              className="absolute -top-4 -left-1 z-20 h-6 w-8 -rotate-12 sm:-top-5 sm:h-8 sm:w-10"
-            />
-          )}
-          {!placementCrown && wearsCrown && (
-            <PlacementCrown
-              placement={1}
-              className="absolute -top-4 -left-1 z-20 h-6 w-8 -rotate-12 opacity-80 sm:-top-5 sm:h-8 sm:w-10"
-              title="Won the last match"
-            />
-          )}
-          <div
-            className={
-              "grid size-9 place-items-center overflow-hidden rounded-full border transition-[background-color,border-color,color,box-shadow] sm:size-12 " +
-              (winnerPlacement
-                ? isFirstPlace
-                  ? "border-amber-100/75 bg-amber-100/24 text-amber-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.32),0_0_28px_rgba(252,211,77,0.28)]"
-                  : "border-white/18 bg-white/[0.08] text-white/74"
-                : voteKicked
-                  ? "border-red-200/70 bg-red-400/18 text-red-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_0_24px_rgba(248,113,113,0.24)]"
-                  : waiting
-                    ? "border-sky-100/45 bg-sky-300/14 text-sky-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_0_20px_rgba(125,211,252,0.18)]"
-                    : active
-                      ? "border-amber-100/65 bg-amber-100/24 text-amber-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_0_24px_rgba(252,211,77,0.24)]"
-                      : isUno
-                        ? "border-yellow-100/70 bg-red-400/[0.18] text-yellow-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_0_24px_rgba(250,204,21,0.22)]"
-                        : "border-white/12 bg-white/[0.075] text-white/74")
-            }
-          >
-            <ReactionAvatarContent
-              reaction={latestReaction}
-              emojiClassName="text-3xl sm:text-4xl"
-              fallback={
-                <PlayerAvatar
-                  name={player.name}
-                  src={avatarUrl}
-                  className="size-full rounded-full object-cover"
-                  initialsClassName="text-xs sm:text-sm"
-                />
-              }
-            />
-          </div>
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-semibold text-white/86">
-            {player.name}
-            {isYou ? " · You" : ""}
-          </p>
-          <p className="mt-0.5 text-[11px] text-white/45">
-            {voteKicked
-              ? "Vote-kicked"
-              : waiting
-                ? "Next match"
-                : winnerPlacement
-                  ? isFirstPlace
-                    ? "Winner"
-                    : placementText
-                  : eliminated
-                    ? "Eliminated"
-                    : isUno
-                      ? "On UNO"
-                      : active
-                        ? "Taking turn"
-                        : isStaging
-                          ? "Staging"
-                          : connected
-                            ? "At table"
-                            : "Away"}
-          </p>
-        </div>
-        {winnerPlacement ? (
-          <span
-            className={
-              "rounded-full border px-2 py-0.5 text-xs font-semibold tabular-nums " +
-              (isFirstPlace
-                ? "border-amber-100/40 bg-amber-200/22 text-amber-50"
-                : "border-white/10 bg-black/30 text-white/64")
-            }
-          >
-            #{winnerPlacement.position}
-          </span>
-        ) : voteKicked ? (
-          <span className="rounded-full border border-red-200/35 bg-red-400/15 px-1.5 py-0.5 text-[11px] font-semibold text-red-100 tabular-nums sm:px-2 sm:text-xs">
-            Out
-          </span>
-        ) : waiting ? (
-          <span className="rounded-full border border-sky-100/30 bg-sky-300/14 px-1.5 py-0.5 text-[11px] font-semibold text-sky-100 tabular-nums sm:px-2 sm:text-xs">
-            Next
-          </span>
-        ) : (
-          <span
-            className={
-              "rounded-full border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums sm:px-2 sm:text-xs " +
-              (isUno
-                ? "border-yellow-100/45 bg-yellow-300/20 text-yellow-50"
-                : "border-white/10 bg-black/30 text-white/64")
-            }
-          >
-            {isUno ? "UNO" : handCount}
-          </span>
-        )}
-        {drawStack && active && (
-          <DrawStackSeatBadge
-            amount={drawStack.amount}
-            canTake={canTakeDrawPenalty}
-            onTake={onTakeDrawPenalty}
-          />
-        )}
-        <div
-          className={
-            "absolute -bottom-2 -left-2 grid size-6 place-items-center rounded-full border bg-neutral-950/95 text-white/72 shadow-[0_8px_18px_rgba(0,0,0,0.28)] transition-[border-color,color,box-shadow] " +
-            (isSpeaking
-              ? "border-emerald-300 text-white shadow-[0_0_0_1px_rgba(52,211,153,0.22),0_8px_18px_rgba(0,0,0,0.28)]"
-              : hasVoiceOn && !isMuted
-                ? "border-white/18"
-                : "border-white/12 text-white/34")
-          }
-          aria-label={
-            isSpeaking
-              ? "Speaking"
-              : hasVoiceOn && !isMuted
-                ? "Voice on"
-                : "Mic off"
-          }
-        >
-          {hasVoiceOn && !isMuted ? (
-            <Mic className="size-3.5" strokeWidth={2.1} />
-          ) : (
-            <MicOff className="size-3.5" strokeWidth={2.1} />
-          )}
-        </div>
-      </div>
-      {spectators.length > 0 && (
-        <div
-          className="pointer-events-auto flex max-w-40 flex-wrap justify-center gap-1"
-          aria-label={`Spectating: ${supporterNames.join(", ")}`}
-        >
-          {spectators.map((spectator) => (
-            <span
-              key={spectator.id}
-              className="inline-flex max-w-24 items-center gap-1 truncate rounded-full border border-white/12 bg-white/[0.06] py-0.5 pr-1.5 pl-0.5 text-[9px] font-medium text-white/68"
-            >
-              <img
-                src={spectator.avatarUrl}
-                alt=""
-                className="size-3.5 shrink-0 rounded-full object-cover"
-                draggable={false}
-              />
-              <span className="truncate">{spectator.name}</span>
-            </span>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function DrawStackSeatBadge({
-  amount,
-  canTake,
-  onTake,
-}: {
-  amount: number
-  canTake: boolean
-  onTake: () => void
-}) {
-  return (
-    <div className="pointer-events-auto absolute top-1/2 left-[calc(100%+0.4rem)] z-30 flex -translate-y-1/2 items-center gap-1.5 rounded-full border border-white/12 bg-black/58 px-2 py-1 text-xs text-white/72 shadow-[0_10px_24px_rgba(0,0,0,0.26)] backdrop-blur-md">
-      <span className="font-semibold text-red-100 tabular-nums">+{amount}</span>
-      {canTake && (
-        <Button
-          type="button"
-          size="xs"
-          onClick={onTake}
-          className="h-6 rounded-full bg-white px-2 text-[11px] text-neutral-950 hover:bg-white/85 active:scale-[0.96]"
-        >
-          Take
-        </Button>
-      )}
-    </div>
-  )
-}
-
 function orderPlayersAroundSelf(players: Array<Player>, selfPlayerId: string) {
   const selfIndex = players.findIndex(
     (candidate) => candidate.id === selfPlayerId
@@ -6864,416 +5914,6 @@ function tableSeatPosition(index: number, total: number, compact: boolean) {
     top: 50 + Math.sin(angle) * yRadius,
     angle,
   }
-}
-
-function DeckStack({
-  canDraw,
-  alreadyDrawn,
-  drawPileCount,
-  size,
-  dense = false,
-  onDraw,
-  rouletteMode = false,
-  rouletteColor = null,
-  onDrawRoulette,
-}: {
-  canDraw: boolean
-  alreadyDrawn: boolean
-  drawPileCount: number
-  size: ResponsiveCardSize
-  dense?: boolean
-  onDraw: () => void
-  rouletteMode?: boolean
-  rouletteColor?: PlayColor | null
-  onDrawRoulette?: () => void
-}) {
-  const compact = size === "sm"
-  const denseCompact = dense && compact
-  const cardScale = denseCompact ? 0.88 : 1
-  const showRoulette = rouletteMode && Boolean(onDrawRoulette)
-
-  const buttonLabel = alreadyDrawn && !showRoulette ? "Drawn" : "Draw"
-  const handleClick = showRoulette ? onDrawRoulette : onDraw
-  const buttonDisabled = showRoulette ? false : !canDraw
-  // Sitting on top of the card art, so it needs its own dark, heavily blurred
-  // ground to stay readable against the red oval and the black border alike.
-  const buttonClass =
-    "rounded-full border backdrop-blur-2xl backdrop-saturate-150 font-semibold tracking-wide shadow-[0_10px_28px_rgba(0,0,0,0.55)] transition-[background-color,border-color,opacity,transform] active:scale-[0.96] " +
-    (showRoulette
-      ? "border-amber-200/60 bg-amber-950/72 text-amber-50 hover:bg-amber-900/78"
-      : "border-white/28 bg-black/62 text-white hover:border-white/40 hover:bg-black/72 disabled:cursor-not-allowed disabled:border-white/20 disabled:bg-black/60 disabled:text-white/80")
-  const buttonSize = denseCompact
-    ? "h-6 px-2.5 text-[10px]"
-    : "h-7 px-3 text-[11px] sm:h-8 sm:px-4 sm:text-xs"
-
-  return (
-    <div
-      data-draw-pile="true"
-      className={
-        "flex flex-col items-center " +
-        (denseCompact ? "gap-1" : "gap-1.5 sm:gap-2")
-      }
-    >
-      {/* Deck and discard share one box height so their captions line up. */}
-      <div
-        className="relative"
-        style={{
-          height: pileBoxHeight(size, dense),
-          width: compact ? (denseCompact ? 72 : 82) : 128,
-        }}
-      >
-        {[0, 1, 2, 3].map((layer) => (
-          <div
-            key={layer}
-            className="absolute rounded-xl border border-black/45 bg-neutral-950 shadow-[0_10px_24px_rgba(0,0,0,0.35)]"
-            style={{
-              inset: `${12 - layer * 3}px ${layer * 3}px ${layer * 3}px ${12 - layer * 3}px`,
-              transform: `translate(${layer * 3}px, ${layer * -3}px)`,
-            }}
-          />
-        ))}
-        <div
-          className="absolute top-1/2 left-1/2 z-10"
-          style={{
-            transform: `translate(-50%, -50%) scale(${cardScale})`,
-          }}
-        >
-          <UnoCard card={cardBackPlaceholder} faceDown size={size} static />
-        </div>
-        {/* Sitting on the card rather than under it saves a row of height. */}
-        <button
-          type="button"
-          disabled={buttonDisabled}
-          onClick={handleClick}
-          className={
-            // Sits below the UNO wordmark rather than across it.
-            "absolute top-[68%] left-1/2 z-20 -translate-x-1/2 -translate-y-1/2 " +
-            buttonClass +
-            " " +
-            buttonSize
-          }
-        >
-          {buttonLabel}
-        </button>
-      </div>
-      {showRoulette && rouletteColor ? (
-        <p
-          className={
-            (denseCompact ? "text-[10px]" : "text-[11px] sm:text-xs") +
-            " inline-flex items-center gap-1 text-amber-50/80"
-          }
-        >
-          until
-          <span
-            className="size-2 rounded-full shadow-[0_0_0_1px_rgba(255,255,255,0.22)]"
-            style={{ background: colorValue(rouletteColor) }}
-          />
-          {rouletteColor}
-        </p>
-      ) : (
-        <p
-          className={
-            (denseCompact ? "text-[10px]" : "text-[11px] sm:text-xs") +
-            " text-white/45"
-          }
-        >
-          {drawPileCount} in deck
-        </p>
-      )}
-    </div>
-  )
-}
-
-/** Shared so the deck and the discard pile keep a common baseline. */
-function pileBoxHeight(size: ResponsiveCardSize, dense: boolean) {
-  if (size !== "sm") return 178
-  return dense ? 94 : 112
-}
-
-function DiscardStack({
-  card,
-  size,
-  dense = false,
-}: {
-  card: Card | null
-  size: ResponsiveCardSize
-  dense?: boolean
-}) {
-  const compact = size === "sm"
-  const denseCompact = dense && compact
-  const cardScale = denseCompact ? 0.88 : 1
-
-  return (
-    <div
-      className={
-        (denseCompact ? "gap-1" : "gap-1.5 sm:gap-2") +
-        " flex flex-col items-center"
-      }
-    >
-      <div
-        className="relative"
-        style={{
-          height: pileBoxHeight(size, dense),
-          width: compact ? (denseCompact ? 68 : 72) : 120,
-        }}
-      >
-        <div className="absolute inset-0 translate-x-2 translate-y-1.5 rounded-xl border border-black/40 bg-black/24 sm:translate-x-3 sm:translate-y-2 sm:rounded-2xl" />
-        <div className="absolute inset-0 translate-x-1 translate-y-0.5 rounded-xl border border-black/30 bg-white/8 sm:translate-x-1.5 sm:translate-y-1 sm:rounded-2xl" />
-        {card ? (
-          <div
-            className="absolute top-1/2 left-1/2 z-10"
-            style={{
-              transform: `translate(-50%, -50%) scale(${cardScale})`,
-            }}
-          >
-            <UnoCard card={card} size={size} static />
-          </div>
-        ) : (
-          <div className="absolute inset-0 rounded-xl border border-white/10 bg-black/20" />
-        )}
-      </div>
-      <p
-        className={
-          (denseCompact ? "text-[10px]" : "text-[11px] sm:text-xs") +
-          " text-white/50"
-        }
-      >
-        Discard pile
-      </p>
-    </div>
-  )
-}
-
-function TableStagedPlay({
-  cards,
-  playerName,
-  mode,
-  targetColor,
-  dense = false,
-  surface = "table",
-  canEdit,
-  onCardClick,
-}: {
-  cards: Array<Card>
-  playerName: string | null
-  mode: "stage" | "roulette"
-  targetColor: PlayColor | null
-  dense?: boolean
-  surface?: "table" | "tray"
-  canEdit: boolean
-  onCardClick: (card: Card) => void
-}) {
-  const half = (cards.length - 1) / 2
-  const isTray = surface === "tray"
-  const compact = cards.length > 5
-  const trayCardScale =
-    cards.length > 40
-      ? 0.46
-      : cards.length > 24
-        ? 0.52
-        : cards.length > 16
-          ? 0.58
-          : 0.66
-  const cardScale = isTray && dense ? trayCardScale : dense ? 0.78 : 1
-  // The desktop drop zone reads as cramped at 370px, so it gets more room to
-  // fan into now that the table pane can be sized by the player.
-  const maxWidth = isTray && dense ? 300 : dense ? 320 : 470
-  const cardVisualWidth = 72 * cardScale
-  const baseGap =
-    isTray && dense
-      ? compact
-        ? 15
-        : 22
-      : dense
-        ? compact
-          ? 18
-          : 28
-        : compact
-          ? 26
-          : 38
-  const adaptiveGap =
-    cards.length > 1
-      ? Math.max(0, (maxWidth - cardVisualWidth) / (cards.length - 1))
-      : baseGap
-  const gap = Math.min(baseGap, adaptiveGap)
-  const width = Math.min(
-    maxWidth,
-    Math.max(
-      isTray && dense ? 104 : dense ? 118 : 154,
-      cardVisualWidth + Math.max(cards.length - 1, 0) * gap
-    )
-  )
-  const cardAnchor = 36 * cardScale
-  const isRoulette = mode === "roulette"
-  const sizeClass = isTray
-    ? dense
-      ? "rounded-[1rem] p-2"
-      : "rounded-2xl p-3"
-    : dense
-      ? "max-w-[340px] rounded-xl p-2"
-      : "max-w-[500px] rounded-2xl p-3"
-  const shadowClass = isTray
-    ? "shadow-[0_14px_36px_rgba(0,0,0,0.26),inset_0_1px_0_rgba(255,255,255,0.08)]"
-    : "shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
-
-  return (
-    <div
-      style={
-        isTray
-          ? {
-              backgroundImage:
-                "linear-gradient(135deg, rgba(255,255,255,0.055), rgba(255,255,255,0) 22%, rgba(0,0,0,0.2) 70%), repeating-linear-gradient(94deg, rgba(255,255,255,0.026) 0 9px, rgba(0,0,0,0.075) 9px 20px), linear-gradient(90deg, #2b160d, #3a2012 45%, #241209)",
-            }
-          : undefined
-      }
-      className={
-        "mx-auto w-full shrink-0 border " +
-        sizeClass +
-        " " +
-        shadowClass +
-        " " +
-        (isRoulette
-          ? "border-amber-100/18 bg-amber-200/10"
-          : isTray
-            ? "border-black/45 bg-[#2b160d] backdrop-blur-md"
-            : "border-black/25 bg-black/24")
-      }
-    >
-      <div className="flex min-h-5 items-center justify-between gap-3 px-1">
-        <p
-          className={
-            (dense ? "text-[11px]" : "text-xs") +
-            " truncate font-medium text-white/72"
-          }
-        >
-          {cards.length > 0
-            ? isRoulette
-              ? `${playerName ?? "Player"} picking up ${cards.length} card${cards.length === 1 ? "" : "s"}`
-              : `${playerName ?? "Player"} staged ${cards.length} card${cards.length === 1 ? "" : "s"}`
-            : "Drop cards here"}
-        </p>
-        {isRoulette && targetColor && (
-          <span className="flex shrink-0 items-center gap-1 text-[11px] text-amber-50/72">
-            until
-            <span
-              className="size-2 rounded-full shadow-[0_0_0_1px_rgba(255,255,255,0.22)]"
-              style={{ background: colorValue(targetColor) }}
-            />
-            {targetColor}
-          </span>
-        )}
-        {canEdit && cards.length > 0 && (
-          <span className="shrink-0 text-[11px] text-white/42">
-            tap to remove
-          </span>
-        )}
-      </div>
-      <div
-        data-roulette-source={isRoulette ? "true" : undefined}
-        className={
-          "relative grid place-items-center overflow-hidden rounded-xl border border-white/8 bg-black/24 shadow-[inset_0_12px_28px_rgba(0,0,0,0.22)] " +
-          (isTray && dense
-            ? "mt-1 h-[78px] p-1.5"
-            : dense
-              ? "mt-1.5 h-[88px] p-1.5"
-              : "mt-2 h-[120px] p-2 sm:h-[132px] sm:p-3")
-        }
-      >
-        {cards.length > 0 ? (
-          <div
-            className={
-              isTray && dense
-                ? "relative h-[72px]"
-                : dense
-                  ? "relative h-[78px]"
-                  : "relative h-[106px] sm:h-[112px]"
-            }
-            style={{ width }}
-          >
-            {cards.map((card, index) => {
-              const offset = index - half
-              return (
-                <div
-                  key={card.id}
-                  className="absolute bottom-0 left-1/2 z-[var(--card-layer)] has-[:focus-visible]:z-[100] sm:bottom-1.5"
-                  style={
-                    {
-                      transform: `translateX(${offset * gap - cardAnchor}px) rotate(${offset * 3.5}deg) scale(${cardScale})`,
-                      transformOrigin: "bottom center",
-                      "--card-layer": 10 + index,
-                    } as CSSProperties
-                  }
-                >
-                  <UnoCard
-                    card={card}
-                    size="sm"
-                    static={!canEdit}
-                    handCardId={canEdit ? card.id : undefined}
-                    onClick={canEdit ? () => onCardClick(card) : undefined}
-                    ariaLabel={
-                      isRoulette ? "Revealed pickup card" : "Staged card"
-                    }
-                  />
-                </div>
-              )
-            })}
-          </div>
-        ) : (
-          <div
-            className={
-              isTray && dense
-                ? "h-[46px] w-[104px] rounded-lg border border-dashed border-white/16 bg-white/[0.035]"
-                : dense
-                  ? "h-[52px] w-[112px] rounded-lg border border-dashed border-white/16 bg-white/[0.035]"
-                  : "h-[78px] w-[132px] rounded-xl border border-dashed border-white/16 bg-white/[0.035]"
-            }
-          />
-        )}
-      </div>
-    </div>
-  )
-}
-
-function DirectionPill({
-  direction,
-  compact = false,
-  onPreview,
-}: {
-  direction: 1 | -1
-  compact?: boolean
-  /** Tap to flash the rotation over the table for a beat. */
-  onPreview?: () => void
-}) {
-  const clockwise = direction === 1
-  const label = clockwise ? "Clockwise" : "Counter-clockwise"
-  const content = (
-    <>
-      <RotateCw
-        className={"size-3.5 " + (clockwise ? "" : "-scale-x-100")}
-        aria-hidden="true"
-      />
-      {compact ? (clockwise ? "CW" : "CCW") : label}
-    </>
-  )
-  const className =
-    "flex items-center gap-1.5 rounded-full border border-white/10 bg-black/28 px-2 py-1.5 text-[11px] font-medium text-white/70 sm:gap-2 sm:px-3 sm:py-2 sm:text-xs"
-
-  if (!onPreview) return <div className={className}>{content}</div>
-
-  return (
-    <button
-      type="button"
-      onClick={onPreview}
-      title={`${label} — tap to show the turn order`}
-      aria-label={`${label}. Show the turn order`}
-      className={
-        className +
-        " transition-[background-color,border-color,color] hover:border-white/22 hover:bg-black/40 hover:text-white active:scale-[0.97]"
-      }
-    >
-      {content}
-    </button>
-  )
 }
 
 /**
@@ -7828,146 +6468,6 @@ function FannedGameHand({
   )
 }
 
-function InviteJoinScreen({
-  roomCode,
-  room,
-  playerName,
-  loadingPreview,
-  joining,
-  error,
-  onPlayerName,
-  onJoin,
-  onCopyInvite,
-}: {
-  roomCode: string
-  room: RoomSnapshot | null
-  playerName: string
-  loadingPreview: boolean
-  joining: boolean
-  error: string | null
-  onPlayerName: (name: string) => void
-  onJoin: () => void
-  onCopyInvite: () => Promise<void>
-}) {
-  const waitingCount = room?.players.length ?? 0
-  const waitingCopy = loadingPreview
-    ? "Checking the room..."
-    : waitingCount === 0
-      ? "The room is open, but the seats are still loading."
-      : waitingCount === 1
-        ? `${room?.players[0]?.name ?? "Someone"} has a seat ready for you.`
-        : `${waitingCount} players are already seated.`
-
-  return (
-    <main className="flex min-h-dvh bg-[#0A0A0A] px-4 py-5 text-white antialiased sm:p-6">
-      <div className="mx-auto grid w-full max-w-5xl items-center gap-6 py-8 sm:gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="min-w-0">
-          <p className="text-[11px] font-medium tracking-[0.2em] text-white/45 uppercase sm:text-xs">
-            UNO No Mercy invite
-          </p>
-          <h1 className="mt-3 max-w-xl text-4xl leading-[1.04] font-semibold tracking-tight text-balance sm:text-5xl">
-            Join a private No Mercy table.
-          </h1>
-          <p className="mt-4 max-w-xl text-base leading-7 text-pretty text-white/58">
-            {waitingCopy} Drop your name, claim your seat, and jump into the
-            same live room.
-          </p>
-
-          <form
-            className="mt-8 w-full max-w-xl rounded-xl border border-white/10 bg-white/[0.035] p-4 shadow-[0_16px_46px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.05)] sm:p-5"
-            onSubmit={(event) => {
-              event.preventDefault()
-              onJoin()
-            }}
-          >
-            <label
-              className="text-sm font-medium text-white/82"
-              htmlFor="invite-name"
-            >
-              Player name
-            </label>
-            <p className="mt-1 text-xs leading-5 text-white/42">
-              This shows on your seat, in chat, and when you get caught.
-            </p>
-            <div className="mt-3 flex flex-col gap-3 sm:flex-row">
-              <input
-                id="invite-name"
-                value={playerName}
-                onChange={(event) => onPlayerName(event.target.value)}
-                placeholder="Arc"
-                className="min-h-11 w-full flex-none rounded-lg border border-white/10 bg-black/42 px-3.5 text-base text-white transition-[border-color,background-color,box-shadow] duration-200 outline-none placeholder:text-white/30 focus:border-white/28 focus:bg-black/58 focus:shadow-[0_0_0_3px_rgba(255,255,255,0.055)] sm:h-10 sm:flex-1 sm:text-sm"
-                maxLength={24}
-                autoComplete="nickname"
-                autoFocus
-              />
-              <Button
-                type="submit"
-                disabled={joining || !room}
-                className="h-10 self-start rounded-lg bg-white px-4 text-sm text-neutral-950 shadow-[0_10px_22px_rgba(0,0,0,0.22)] transition-[background-color,opacity,scale] hover:bg-white/86 active:scale-[0.96] sm:self-auto"
-              >
-                {joining ? "Joining..." : "Join table"}
-                <ArrowRight />
-              </Button>
-            </div>
-            <RoomErrorBanner
-              message={error}
-              className="mt-3 rounded-xl border border-red-400/20 bg-red-500/10 px-3 py-2 text-sm text-red-100"
-            />
-          </form>
-        </section>
-
-        <aside className="rounded-xl border border-white/10 bg-white/[0.035] p-4 shadow-[0_16px_46px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.05)] sm:p-5">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-xs text-white/45">Invite code</p>
-              <p className="mt-1 font-mono text-2xl font-semibold tracking-wider">
-                {roomCode}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {/* <SoundToggle /> */}
-              <CopyInviteButton iconOnly onCopy={onCopyInvite} />
-            </div>
-          </div>
-
-          <div className="mt-5 border-t border-white/10 pt-5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <UsersRound className="size-4 text-white/55" />
-                <h2 className="text-sm font-medium text-white/86">
-                  Seats at the table
-                </h2>
-              </div>
-              <span className="text-xs text-white/42">
-                {room
-                  ? `${room.players.length}/${room.houseRules.maxPlayers}`
-                  : "--"}
-              </span>
-            </div>
-
-            <div className="mt-4 flex flex-col gap-2">
-              {loadingPreview && (
-                <p className="rounded-md border border-white/8 bg-black/20 px-3 py-2 text-sm text-white/45">
-                  Checking the room...
-                </p>
-              )}
-              {!loadingPreview &&
-                room?.players.map((candidate) => (
-                  <PlayerRow
-                    key={candidate.id}
-                    player={candidate}
-                    isHost={candidate.id === room.hostPlayerId}
-                    isYou={false}
-                  />
-                ))}
-            </div>
-          </div>
-        </aside>
-      </div>
-    </main>
-  )
-}
-
 async function copyTextToClipboard(value: string) {
   try {
     const clipboard = (
@@ -8003,197 +6503,10 @@ async function copyTextToClipboard(value: string) {
   }
 }
 
-function CopyInviteButton({
-  iconOnly = false,
-  toolbar = false,
-  onCopy,
-}: {
-  iconOnly?: boolean
-  /** Render as a borderless circle inside a ToolbarGroup. */
-  toolbar?: boolean
-  onCopy: () => Promise<void>
-}) {
-  const [copied, setCopied] = useState(false)
-  const [copyFailed, setCopyFailed] = useState(false)
-  const haptic = useWebHaptics()
-
-  useEffect(() => {
-    if (!copied) return
-    const t = window.setTimeout(() => setCopied(false), 1500)
-    return () => window.clearTimeout(t)
-  }, [copied])
-
-  useEffect(() => {
-    if (!copyFailed) return
-    const t = window.setTimeout(() => setCopyFailed(false), 1800)
-    return () => window.clearTimeout(t)
-  }, [copyFailed])
-
-  async function handleCopy() {
-    setCopyFailed(false)
-    try {
-      await onCopy()
-      setCopied(true)
-      haptic.trigger("success")
-    } catch (error) {
-      setCopied(false)
-      setCopyFailed(true)
-      haptic.trigger("error")
-      console.error("Failed to copy invite link", error)
-    }
-  }
-
-  // Both icons sit absolutely on top of each other and cross-fade.
-  const layer =
-    "absolute inset-0 transition-[opacity,scale,filter] duration-200 ease-[cubic-bezier(0.2,0,0,1)]"
-  const shown = "scale-100 opacity-100 blur-0"
-  const hidden = "scale-[0.4] opacity-0 blur-[3px]"
-
-  return (
-    <Button
-      type="button"
-      size={iconOnly ? "icon-lg" : "sm"}
-      aria-label={
-        iconOnly
-          ? copied
-            ? "Invite link copied"
-            : copyFailed
-              ? "Invite link copy failed"
-              : "Copy invite link"
-          : copyFailed
-            ? "Invite link copy failed"
-            : "Copy invite link"
-      }
-      aria-live="polite"
-      onClick={handleCopy}
-      className={
-        toolbar
-          ? TOOLBAR_BUTTON + (copyFailed ? " text-red-300" : "")
-          : "relative z-50 transition-[background-color,color,border-color,scale,transform] active:scale-[0.96] " +
-            (iconOnly
-              ? "rounded-full border border-white/10 bg-white/[0.045] text-white/74 hover:border-white/18 hover:bg-white/[0.075] hover:text-white/88 "
-              : "bg-white text-neutral-950 hover:bg-white/85 ") +
-            (copyFailed
-              ? iconOnly
-                ? "!border-red-300/40 !bg-red-500/12 !text-red-100"
-                : "bg-red-100 text-red-950 hover:bg-red-100"
-              : "")
-      }
-    >
-      <span
-        data-icon={iconOnly ? undefined : "inline-start"}
-        className={
-          "relative inline-block shrink-0 " + (iconOnly ? "size-4" : "size-3.5")
-        }
-        aria-hidden="true"
-      >
-        <Clipboard
-          className={`${layer} ${iconOnly ? "size-4" : "size-3.5"} ${copied ? hidden : shown}`}
-        />
-        <Check
-          strokeWidth={2.75}
-          className={`${layer} ${iconOnly ? "size-4" : "size-3.5"} text-emerald-600 ${copied ? shown : hidden}`}
-        />
-      </span>
-      {!iconOnly && <span>{copyFailed ? "Try again" : "Copy invite"}</span>}
-    </Button>
-  )
-}
-
-const playColors: Array<PlayColor> = ["red", "yellow", "green", "blue"]
-
 const cardBackPlaceholder: Card = {
   id: "draw-pile",
   color: "wild",
   face: { kind: "wild" },
-}
-
-function ColorPill({ color }: { color: PlayColor }) {
-  return (
-    <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/20 px-2 py-1.5 text-[11px] font-medium text-white/70 sm:gap-2 sm:px-3 sm:py-2 sm:text-xs">
-      <span
-        className="size-2.5 rounded-full shadow-[0_0_0_1px_rgba(255,255,255,0.22)] sm:size-3"
-        style={{ background: colorValue(color) }}
-      />
-      {color}
-    </div>
-  )
-}
-
-function ColorPicker({
-  value,
-  required = false,
-  onChange,
-}: {
-  value: PlayColor | null
-  required?: boolean
-  onChange: (color: PlayColor) => void
-}) {
-  return (
-    <div
-      role="group"
-      aria-label="Choose a color"
-      className={
-        "flex h-9 shrink-0 items-center gap-1 rounded-lg border px-1.5 transition-[background-color,border-color,box-shadow] " +
-        (required
-          ? "border-yellow-200/80 bg-yellow-300/12 shadow-[0_0_0_3px_rgba(250,204,21,0.14),0_0_26px_rgba(250,204,21,0.18)]"
-          : "border-white/10 bg-white/[0.055]")
-      }
-    >
-      {required && (
-        <span className="pr-1 pl-0.5 text-[11px] font-semibold tracking-[0.08em] text-yellow-100 uppercase">
-          Pick
-        </span>
-      )}
-      {playColors.map((color) => (
-        <button
-          key={color}
-          type="button"
-          aria-label={`Choose ${color}`}
-          onClick={() => onChange(color)}
-          className={
-            "size-6 rounded-full transition-[scale,box-shadow,filter] active:scale-[0.96] " +
-            (value === color
-              ? "shadow-[0_0_0_2px_white,0_0_0_4px_rgba(255,255,255,0.2)]"
-              : required
-                ? "shadow-[0_0_0_1px_rgba(255,255,255,0.34),0_0_12px_rgba(250,204,21,0.2)]"
-                : "shadow-[0_0_0_1px_rgba(255,255,255,0.22)]")
-          }
-          style={{ background: colorValue(color) }}
-        />
-      ))}
-    </div>
-  )
-}
-
-function GameOptionCheckbox({
-  checked,
-  disabled = false,
-  onCheckedChange,
-  children,
-}: {
-  checked: boolean
-  disabled?: boolean
-  onCheckedChange: (checked: boolean) => void
-  children: ReactNode
-}) {
-  return (
-    <label
-      className={
-        "flex h-7 items-center gap-1.5 rounded-[min(var(--radius-md),12px)] border border-white/10 bg-white/[0.055] px-2.5 text-[0.8rem] font-medium whitespace-nowrap text-white/70 transition-[background-color,border-color,opacity] " +
-        (disabled
-          ? "cursor-not-allowed opacity-45"
-          : "hover:border-white/18 hover:bg-white/[0.075]")
-      }
-    >
-      <Checkbox
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={(nextChecked) => onCheckedChange(nextChecked)}
-      />
-      <span>{children}</span>
-    </label>
-  )
 }
 
 function getPlayerName(
@@ -8367,34 +6680,6 @@ function squadMemberIdsFor(
   ]
 }
 
-function ordinalLabel(value: number): string {
-  const suffix =
-    value % 100 >= 11 && value % 100 <= 13
-      ? "th"
-      : value % 10 === 1
-        ? "st"
-        : value % 10 === 2
-          ? "nd"
-          : value % 10 === 3
-            ? "rd"
-            : "th"
-
-  return `${value}${suffix}`
-}
-
-function colorValue(color: PlayColor): string {
-  switch (color) {
-    case "red":
-      return "oklch(0.58 0.22 29)"
-    case "yellow":
-      return "oklch(0.82 0.18 86)"
-    case "green":
-      return "oklch(0.62 0.18 145)"
-    case "blue":
-      return "oklch(0.58 0.17 252)"
-  }
-}
-
 /** How much of its natural size a hand card keeps on a roomy desktop tray. */
 const DESKTOP_HAND_CARD_SCALE = 0.82
 const MIN_HAND_CARD_SCALE = 0.42
@@ -8536,95 +6821,6 @@ function useMediaQuery(query: string) {
   return matches
 }
 
-function VoiceToggleButton({
-  voice,
-}: {
-  voice: RoomVoiceController
-  compact?: boolean
-}) {
-  const micOn = Boolean(voice.enabled && !voice.muted)
-  const title = voice.error
-    ? voice.error
-    : !voice.enabled
-      ? "Join voice"
-      : voice.muted
-        ? "Unmute mic"
-        : "Mute mic"
-
-  return (
-    <>
-      <button
-        type="button"
-        onClick={voice.toggle}
-        disabled={voice.connecting}
-        title={title}
-        aria-label={title}
-        className={
-          TOOLBAR_BUTTON +
-          " " +
-          (micOn ? "" : voice.error ? "text-red-300" : TOOLBAR_BUTTON_OFF)
-        }
-      >
-        {micOn ? (
-          <Mic className="size-4" strokeWidth={2} />
-        ) : (
-          <MicOff className="size-4" strokeWidth={2} />
-        )}
-      </button>
-      <VoiceFilterPicker
-        filter={voice.filter}
-        filterError={voice.filterError}
-        setFilter={voice.setFilter}
-        micOn={micOn}
-        connecting={voice.connecting}
-        voiceError={voice.error}
-        onToggleMic={voice.toggle}
-      />
-    </>
-  )
-}
-
-function PlayerRow({
-  player,
-  isHost,
-  isYou,
-}: {
-  player: Player
-  isHost: boolean
-  isYou: boolean
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-md border border-white/8 bg-black/20 px-3 py-2">
-      <div className="min-w-0">
-        <p className="truncate text-sm font-medium">
-          {player.name}
-          {isYou ? " · You" : ""}
-        </p>
-        <p className="mt-0.5 text-xs text-white/40">
-          Seat {player.seat}
-          {isHost ? " · Host" : ""}
-        </p>
-      </div>
-      <span
-        className={
-          "rounded-full px-2 py-1 text-xs " +
-          (player.connected
-            ? player.ready || isHost
-              ? "bg-emerald-400/12 text-emerald-200"
-              : "bg-white/8 text-white/55"
-            : "bg-white/5 text-white/30")
-        }
-      >
-        {player.connected
-          ? player.ready || isHost
-            ? "Ready"
-            : "Waiting"
-          : "Away"}
-      </span>
-    </div>
-  )
-}
-
 function LobbyWaitingRoom({
   socket,
   room,
@@ -8658,495 +6854,39 @@ function LobbyWaitingRoom({
   onCastVoteKick: (voteKickId: string, choice: VoteKickChoice) => void
   voice: RoomVoiceController
 }) {
-  const players = room?.players ?? []
-  const seatCount = players.length
-  const lobbyVoteKickedPlayerIds = room?.voteKick.lobbyVoteKickedPlayerIds ?? []
-  const activeLobbyPlayers = players.filter(
-    (candidate) => !lobbyVoteKickedPlayerIds.includes(candidate.id)
-  )
-  const readyCount = activeLobbyPlayers.filter(
-    (candidate) => candidate.ready || candidate.id === room?.hostPlayerId
-  ).length
-  const everyoneReady =
-    activeLobbyPlayers.length >= 2 && readyCount === activeLobbyPlayers.length
-  const selfLobbyVoteKicked = lobbyVoteKickedPlayerIds.includes(player.id)
-  const messages = room?.chatMessages ?? []
-  const visibleError = error ?? voice.error
-
   return (
-    <main className="relative h-dvh overflow-hidden bg-[#070604] text-white antialiased">
-      <div
-        className="pointer-events-none absolute inset-0"
-        style={{
-          backgroundImage:
-            "radial-gradient(circle at 50% 38%, rgba(255,210,150,0.10) 0%, rgba(0,0,0,0) 48%), radial-gradient(circle at 50% 78%, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0) 60%)",
-        }}
-        aria-hidden="true"
-      />
-
-      <div className="relative z-10 mx-auto flex h-full w-full max-w-[1500px] flex-col gap-3 px-3 py-3 sm:px-5 sm:py-4 lg:px-8">
-        <header className="relative z-40 flex shrink-0 items-center justify-between gap-3 border-b border-white/10 pb-2.5 sm:pb-3">
-          <div className="min-w-0">
-            <p className="text-[10px] font-medium tracking-[0.18em] text-white/42 uppercase sm:text-xs">
-              UNO No Mercy
-            </p>
-            <h1 className="mt-0.5 flex items-center gap-2 text-[17px] font-semibold tracking-tight sm:mt-1 sm:text-xl">
-              <span className="truncate">Room {roomCode}</span>
-              <span
-                role="status"
-                title={connected ? "Connected" : "Offline"}
-                aria-label={connected ? "Connected" : "Offline"}
-                className={
-                  "size-1.5 shrink-0 rounded-full transition-colors duration-300 " +
-                  (connected
-                    ? "bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.14)]"
-                    : "bg-white/25")
-                }
-              />
-            </h1>
-          </div>
-          <ToolbarGroup>
-            <VoiceToggleButton voice={voice} />
-            <MusicButton />
-            <LoungeButton />
-            <SoundToggle compact />
-            <div className="flex lg:hidden">
-              <MobileChatSheet
-                socket={socket}
-                messages={messages}
-                players={players}
-                selfPlayerId={player.id}
-                error={visibleError}
-                onSendMessage={onSendChatMessage}
-                onStartVoteKick={onStartVoteKick}
-                onCastVoteKick={onCastVoteKick}
-                room={room}
-              />
-            </div>
-            <div className="hidden items-center gap-0.5 sm:flex">
-              <ToolbarDivider />
-              <CopyInviteButton iconOnly toolbar onCopy={onCopyInvite} />
-              <HowToPlayGuide />
-            </div>
-          </ToolbarGroup>
-        </header>
-
-        <section className="relative z-10 grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] gap-3 overflow-hidden lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-none">
-          <DimmedTablePreview
-            room={room}
-            player={player}
-            seatCount={seatCount}
-            readyCount={readyCount}
-            activeSeatCount={activeLobbyPlayers.length}
-            everyoneReady={everyoneReady}
-            isHost={isHost}
-            currentPlayerReady={currentPlayerReady}
-            selfLobbyVoteKicked={selfLobbyVoteKicked}
-            voiceStates={voice.voiceStates}
-            onReady={onReady}
-            onStart={onStart}
-            onCopyInvite={onCopyInvite}
-            error={visibleError}
-          />
-
-          <TableChatPanel
-            socket={socket}
-            messages={messages}
-            players={players}
-            selfPlayerId={player.id}
-            error={visibleError}
-            onSendMessage={onSendChatMessage}
-            onStartVoteKick={onStartVoteKick}
-            onCastVoteKick={onCastVoteKick}
-            room={room}
-          />
-        </section>
-      </div>
-    </main>
-  )
-}
-
-function DimmedTablePreview({
-  room,
-  player,
-  seatCount,
-  readyCount,
-  activeSeatCount,
-  everyoneReady,
-  isHost,
-  currentPlayerReady,
-  selfLobbyVoteKicked,
-  voiceStates,
-  onReady,
-  onStart,
-  onCopyInvite,
-  error,
-}: {
-  room: RoomSnapshot | null
-  player: Player
-  seatCount: number
-  readyCount: number
-  activeSeatCount: number
-  everyoneReady: boolean
-  isHost: boolean
-  currentPlayerReady: boolean
-  selfLobbyVoteKicked: boolean
-  voiceStates: RoomVoiceController["voiceStates"]
-  onReady: (ready: boolean) => void
-  onStart: () => void
-  onCopyInvite: () => Promise<void>
-  error: string | null
-}) {
-  const players = room?.players ?? []
-  const maxPlayers = room?.houseRules.maxPlayers ?? 8
-  const narrowViewport = useMediaQuery("(max-width: 680px)")
-  const shortViewport = useMediaQuery("(max-height: 760px)")
-  const compactSurface = narrowViewport || shortViewport
-  const cardSize: ResponsiveCardSize = compactSurface ? "sm" : "md"
-
-  return (
-    <div
-      className="relative min-h-0 overflow-hidden rounded-2xl border border-white/10 p-2 shadow-[0_30px_90px_rgba(0,0,0,0.5)] sm:rounded-[1.75rem] sm:p-4"
-      style={{
-        backgroundImage:
-          "linear-gradient(135deg, rgba(255,255,255,0.04), rgba(255,255,255,0) 18%, rgba(0,0,0,0.32) 62%), repeating-linear-gradient(92deg, rgba(255,255,255,0.018) 0 10px, rgba(0,0,0,0.05) 10px 22px), linear-gradient(90deg, #2d1a0e, #3d2317 38%, #261509)",
-      }}
-    >
-      <div className="pointer-events-none absolute inset-0 rounded-2xl bg-black/40 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.32),inset_0_0_0_2px_rgba(255,255,255,0.025),inset_0_24px_80px_rgba(0,0,0,0.6)] sm:rounded-[1.75rem]" />
-
-      <DimmedSeatRing
-        roomCode={room?.code ?? ""}
-        players={players}
-        hostPlayerId={room?.hostPlayerId ?? null}
-        selfPlayerId={player.id}
-        voteKickedPlayerIds={room?.voteKick.lobbyVoteKickedPlayerIds ?? []}
-        voiceStates={voiceStates}
-        compact={compactSurface}
-      />
-
-      <div className="relative z-10 flex h-full min-h-0 flex-col items-center justify-center gap-6 px-2 py-6 sm:px-6 sm:py-8">
-        <div className="grid place-items-center opacity-35 brightness-90 saturate-50 transition-[opacity,filter] duration-500">
-          <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-8 lg:gap-12">
-            <DimmedDeck size={cardSize} />
-            <DimmedDiscardSlot size={cardSize} />
-          </div>
-        </div>
-
-        <div className="pointer-events-auto relative z-10 flex w-full max-w-md flex-col items-center gap-4 rounded-2xl border border-white/14 bg-neutral-950/72 px-6 py-5 text-center shadow-[0_24px_60px_rgba(0,0,0,0.45)] backdrop-blur-md sm:px-8 sm:py-6">
-          <span
-            className={
-              "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[10px] font-semibold tracking-[0.16em] uppercase " +
-              (everyoneReady
-                ? "border-amber-200/45 bg-amber-200/15 text-amber-100"
-                : "border-white/12 bg-white/[0.06] text-white/60")
-            }
-          >
-            <span
-              className={
-                "size-1.5 rounded-full " +
-                (everyoneReady ? "bg-amber-200" : "bg-white/55")
-              }
-            />
-            {everyoneReady
-              ? "Lights are about to come on"
-              : "Lights off · Waiting"}
-          </span>
-          <div>
-            <p className="text-xl font-semibold text-white sm:text-2xl">
-              {seatCount < 2
-                ? "Need at least one more seat"
-                : everyoneReady
-                  ? "Table is ready"
-                  : `${readyCount}/${activeSeatCount} players ready`}
-            </p>
-            <p className="mt-1.5 text-sm text-white/55">
-              {seatCount < 2
-                ? "Share the room code so a friend can join."
-                : everyoneReady
-                  ? isHost
-                    ? "Hit start to shuffle and deal."
-                    : "Waiting for the host to start the game."
-                  : isHost
-                    ? "You can start anytime — the rest will catch up."
-                    : selfLobbyVoteKicked
-                      ? "You are sitting this match out."
-                      : "Ready up when you're set."}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            {!isHost && !selfLobbyVoteKicked && (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => onReady(!currentPlayerReady)}
-                className={
-                  currentPlayerReady
-                    ? "bg-white/10 text-white hover:bg-white/15"
-                    : "bg-white text-neutral-950 hover:bg-white/85"
-                }
-              >
-                <Check />
-                {currentPlayerReady ? "Mark not ready" : "Ready up"}
-              </Button>
-            )}
-            {selfLobbyVoteKicked && (
-              <span className="rounded-full border border-red-300/30 bg-red-400/12 px-3 py-1.5 text-sm font-semibold text-red-100">
-                Vote-kicked
-              </span>
-            )}
-            {isHost && seatCount < 2 && (
-              <CopyInviteButton onCopy={onCopyInvite} />
-            )}
-            {isHost && seatCount >= 2 && (
-              <Button
-                type="button"
-                size="sm"
-                onClick={onStart}
-                className="bg-white text-neutral-950 hover:bg-white/85"
-              >
-                <Play />
-                Start game
-              </Button>
-            )}
-            <span className="rounded-full border border-white/10 bg-black/30 px-2.5 py-1 text-[11px] text-white/55">
-              {seatCount}/{maxPlayers} seated
-            </span>
-          </div>
-
-          <RoomErrorBanner
-            message={error}
-            className="w-full rounded-md border border-red-400/25 bg-red-500/12 px-3 py-2 text-sm text-red-100"
-          />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function DimmedSeatRing({
-  roomCode,
-  players,
-  hostPlayerId,
-  selfPlayerId,
-  voteKickedPlayerIds,
-  voiceStates,
-  compact,
-}: {
-  roomCode: string
-  players: Array<Player>
-  hostPlayerId: string | null
-  selfPlayerId: string
-  voteKickedPlayerIds: Array<string>
-  voiceStates: RoomVoiceController["voiceStates"]
-  compact: boolean
-}) {
-  const ordered = orderPlayersAroundSelf(players, selfPlayerId)
-  const avatarUrls = avatarsByPlayerId(roomCode, players)
-
-  return (
-    <div className="pointer-events-none absolute inset-0 z-20">
-      {ordered.map((candidate, index) => {
-        const seat = tableSeatPosition(index, ordered.length, compact)
-        const isYou = candidate.id === selfPlayerId
-        const isHost = candidate.id === hostPlayerId
-        const voteKicked = voteKickedPlayerIds.includes(candidate.id)
-        const readyOrHost = !voteKicked && (candidate.ready || isHost)
-        const voiceState = voiceStates[candidate.id]
-        const hasVoiceOn = Boolean(voiceState?.enabled)
-        const isMuted = !hasVoiceOn || Boolean(voiceState?.muted)
-        const isSpeaking = Boolean(voiceState?.speaking && !isMuted)
-
-        return (
-          <div
-            key={candidate.id}
-            className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1"
-            style={{
-              left: `${seat.left}%`,
-              top: `${seat.top}%`,
-              opacity: candidate.connected ? 0.78 : 0.4,
-            }}
-          >
-            <div
-              className={
-                "relative z-10 flex min-w-[72px] items-center gap-1.5 rounded-xl border px-1.5 py-1.5 backdrop-blur-md sm:min-w-[144px] sm:gap-2 sm:rounded-2xl sm:px-2.5 sm:py-2 " +
-                (voteKicked
-                  ? "border-red-300/50 bg-red-500/14"
-                  : readyOrHost
-                    ? "border-emerald-200/30 bg-emerald-400/10"
-                    : "border-white/10 bg-black/45")
-              }
-              style={{
-                boxShadow: voteKicked
-                  ? "0 0 0 1px rgba(248, 113, 113, 0.24), 0 12px 30px rgba(0, 0, 0, 0.35)"
-                  : readyOrHost
-                    ? "0 0 0 1px rgba(110, 231, 183, 0.18), 0 12px 30px rgba(0, 0, 0, 0.35)"
-                    : "0 12px 30px rgba(0, 0, 0, 0.32)",
-              }}
-            >
-              <div className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border border-white/12 bg-white/[0.06] text-white/72 sm:size-12">
-                <PlayerAvatar
-                  name={candidate.name}
-                  src={avatarUrls.get(candidate.id) ?? PLAYER_AVATARS[0]!}
-                  className="size-full rounded-full object-cover"
-                  initialsClassName="text-xs sm:text-sm"
-                />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-white/86">
-                  {candidate.name}
-                  {isYou ? " · You" : ""}
-                </p>
-                <p className="mt-0.5 text-[11px] text-white/45">
-                  {!candidate.connected
-                    ? "Away"
-                    : voteKicked
-                      ? "Vote-kicked"
-                      : readyOrHost
-                        ? isHost
-                          ? "Host · Ready"
-                          : "Ready"
-                        : "Waiting"}
-                </p>
-              </div>
-              <span
-                className={
-                  "rounded-full border px-1.5 py-0.5 text-[10px] tabular-nums sm:px-2 sm:text-[11px] " +
-                  (voteKicked
-                    ? "border-red-200/35 bg-red-400/15 text-red-100"
-                    : readyOrHost
-                      ? "border-emerald-200/35 bg-emerald-400/15 text-emerald-100"
-                      : "border-white/12 bg-black/35 text-white/55")
-                }
-              >
-                {voteKicked ? "Out" : readyOrHost ? "✓" : "..."}
-              </span>
-              <span
-                className={
-                  "absolute -bottom-2 -left-2 grid size-6 place-items-center rounded-full border bg-neutral-950/95 shadow-[0_8px_18px_rgba(0,0,0,0.28)] transition-[border-color,color] " +
-                  (isSpeaking
-                    ? "border-emerald-300 text-white"
-                    : hasVoiceOn && !isMuted
-                      ? "border-white/18 text-white/70"
-                      : "border-white/12 text-white/34")
-                }
-                aria-label={
-                  isSpeaking
-                    ? "Speaking"
-                    : hasVoiceOn && !isMuted
-                      ? "Voice on"
-                      : "Mic off"
-                }
-              >
-                {hasVoiceOn && !isMuted ? (
-                  <Mic className="size-3.5" strokeWidth={2.1} />
-                ) : (
-                  <MicOff className="size-3.5" strokeWidth={2.1} />
-                )}
-              </span>
-            </div>
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-function DimmedDeck({ size }: { size: ResponsiveCardSize }) {
-  const compact = size === "sm"
-  return (
-    <div className="flex flex-col items-center gap-1.5 sm:gap-2">
-      <div
-        className={
-          compact
-            ? "relative h-[112px] w-[82px]"
-            : "relative h-[178px] w-[128px]"
-        }
-      >
-        {[0, 1, 2, 3].map((layer) => (
-          <div
-            key={layer}
-            className="absolute rounded-xl border border-black/45 bg-neutral-900 shadow-[0_10px_24px_rgba(0,0,0,0.4)]"
-            style={{
-              inset: `${12 - layer * 3}px ${layer * 3}px ${layer * 3}px ${12 - layer * 3}px`,
-              transform: `translate(${layer * 3}px, ${layer * -3}px)`,
-            }}
-          />
-        ))}
-        <div className="absolute top-1/2 left-1/2 z-10 -translate-x-1/2 -translate-y-1/2">
-          <UnoCard card={cardBackPlaceholder} faceDown size={size} static />
-        </div>
-      </div>
-      <p className="text-[11px] text-white/40 sm:text-xs">Deck · sleeping</p>
-    </div>
-  )
-}
-
-function DimmedDiscardSlot({ size }: { size: ResponsiveCardSize }) {
-  const compact = size === "sm"
-  return (
-    <div className="flex flex-col items-center gap-1.5 sm:gap-2">
-      <div
-        className={
-          compact
-            ? "h-[112px] w-[82px] rounded-xl border border-dashed border-white/10 bg-black/25"
-            : "h-[178px] w-[128px] rounded-xl border border-dashed border-white/10 bg-black/25"
-        }
-      />
-      <p className="text-[11px] text-white/40 sm:text-xs">Discard · empty</p>
-    </div>
-  )
-}
-
-function SoundToggle({ compact = false }: { compact?: boolean }) {
-  const { enabled, setEnabled } = useSoundSystem()
-  const haptic = useWebHaptics()
-
-  const handleClick = () => {
-    const next = !enabled
-    setEnabled(next)
-    haptic.trigger("light")
-    if (next) playFx("buttonSoft", { volume: 0.5 })
-  }
-
-  if (compact) {
-    return (
-      <button
-        type="button"
-        onClick={handleClick}
-        aria-label={enabled ? "Mute sound effects" : "Unmute sound effects"}
-        title={enabled ? "Mute sound effects" : "Unmute sound effects"}
-        className={TOOLBAR_BUTTON + (enabled ? "" : " " + TOOLBAR_BUTTON_OFF)}
-      >
-        {enabled ? (
-          <Volume2 className="size-4" strokeWidth={1.9} />
-        ) : (
-          <VolumeX className="size-4" strokeWidth={1.9} />
-        )}
-      </button>
-    )
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={handleClick}
-      aria-label={enabled ? "Mute sound effects" : "Unmute sound effects"}
-      title={enabled ? "Mute sound effects" : "Unmute sound effects"}
-      className={
-        "flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium transition-[background-color,border-color,color] sm:h-8 sm:px-3 sm:text-xs " +
-        (enabled
-          ? "border-white/15 bg-white/[0.06] text-white/72 hover:border-white/25 hover:bg-white/[0.1] hover:text-white"
-          : "border-white/10 bg-black/30 text-white/45 hover:text-white/65")
-      }
-    >
-      {enabled ? (
-        <Volume2 className="size-3.5" strokeWidth={1.9} />
-      ) : (
-        <VolumeX className="size-3.5" strokeWidth={1.9} />
+    <DesktopLobby
+      room={room}
+      player={player}
+      roomCode={roomCode}
+      connected={connected}
+      error={error}
+      isHost={isHost}
+      currentPlayerReady={currentPlayerReady}
+      onReady={onReady}
+      onStart={onStart}
+      onCopyInvite={onCopyInvite}
+      voice={voice}
+      renderSidePanel={(control) => (
+        <DesktopChatColumn
+          socket={socket}
+          messages={room?.chatMessages ?? []}
+          players={room?.players ?? []}
+          selfPlayerId={player.id}
+          error={error ?? voice.error}
+          onSendMessage={onSendChatMessage}
+          onStartVoteKick={onStartVoteKick}
+          onCastVoteKick={onCastVoteKick}
+          room={room}
+          voice={voice}
+          tab={control.tab}
+          onTabChange={control.onTabChange}
+          collapsed={control.collapsed}
+          onCollapsedChange={control.onCollapsedChange}
+          floating={control.floating}
+        />
       )}
-      <span className="hidden sm:inline">{enabled ? "Sound on" : "Muted"}</span>
-    </button>
+    />
   )
 }
 
@@ -9222,12 +6962,18 @@ function GameStartIntro({
     // keep the whole thing under a second.
     const visualRounds = Math.min(handSize, DEAL_VISUAL_ROUNDS)
     for (let round = 0; round < visualRounds; round += 1) {
-      orderedPlayers.forEach((_, seatIndex) => {
-        const seat = tableSeatPosition(
-          seatIndex,
-          orderedPlayers.length,
-          compact
+      orderedPlayers.forEach((candidate, seatIndex) => {
+        // Deal to where the seats really are on screen.
+        const seatNode = document.querySelector<HTMLElement>(
+          `[data-seat-player-id="${CSS.escape(candidate.id)}"]`
         )
+        const rect = seatNode?.getBoundingClientRect()
+        const seat = rect
+          ? {
+              left: ((rect.left + rect.width / 2) / window.innerWidth) * 100,
+              top: ((rect.top + 40) / window.innerHeight) * 100,
+            }
+          : tableSeatPosition(seatIndex, orderedPlayers.length, compact)
         tokens.push({
           id: nextId++,
           left: seat.left,
@@ -9296,27 +7042,48 @@ function GameStartIntro({
         />
       )}
 
-      {phase === "shuffle" && (
+      {phase === "shuffle" && compact && (
         <div className="absolute inset-0 flex items-center justify-center">
-          <div className="relative h-[180px] w-[130px]">
-            <div
-              className="absolute inset-0 rounded-xl border border-black/45 bg-neutral-950 shadow-[0_18px_42px_rgba(0,0,0,0.55)]"
-              style={{ animation: "uno-intro-shuffle-a 720ms ease-in-out" }}
-            />
-            <div
-              className="absolute inset-0 rounded-xl border border-black/45 bg-neutral-900 shadow-[0_18px_42px_rgba(0,0,0,0.55)]"
-              style={{
-                animation: "uno-intro-shuffle-b 720ms ease-in-out",
-                animationDelay: "80ms",
-              }}
-            />
-            <div
-              className="absolute inset-0 rounded-xl border border-black/45 bg-neutral-950 shadow-[0_18px_42px_rgba(0,0,0,0.55)]"
-              style={{
-                animation: "uno-intro-shuffle-a 720ms ease-in-out",
-                animationDelay: "140ms",
-              }}
-            />
+          <div className="relative h-[102px] w-[72px]">
+            {(["uno-intro-shuffle-a", "uno-intro-shuffle-b", "uno-intro-shuffle-a"] as const).map(
+              (animation, index) => (
+                <div
+                  key={index}
+                  className="absolute inset-0"
+                  style={{
+                    animation: `${animation} 720ms ease-in-out`,
+                    animationDelay: `${[0, 80, 140][index]}ms`,
+                  }}
+                >
+                  <UnoCard card={cardBackPlaceholder} faceDown size="sm" static />
+                </div>
+              )
+            )}
+          </div>
+        </div>
+      )}
+
+      {phase === "shuffle" && !compact && (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <div className="relative h-[170px] w-[120px]">
+            {(
+              [
+                "uno-intro-shuffle-a",
+                "uno-intro-shuffle-b",
+                "uno-intro-shuffle-a",
+              ] as const
+            ).map((animation, index) => (
+              <div
+                key={index}
+                className="absolute inset-0"
+                style={{
+                  animation: `${animation} 720ms ease-in-out`,
+                  animationDelay: `${[0, 80, 140][index]}ms`,
+                }}
+              >
+                <UnoCard card={cardBackPlaceholder} faceDown size="md" static />
+              </div>
+            ))}
           </div>
         </div>
       )}

@@ -10,12 +10,18 @@ import {
 import { Route } from "../routes/room.$roomCode"
 
 const fixture = vi.hoisted(() => ({ join: {} as object }))
-vi.mock("@tanstack/react-router", () => ({
-  createFileRoute: () => (options: object) => ({
-    ...options,
-    useParams: () => ({ roomCode: "DEBUG1" }),
-  }),
-}))
+vi.mock("@tanstack/react-router", async () => {
+  const { createElement } = await import("react")
+  return {
+    createFileRoute: () => (options: object) => ({
+      ...options,
+      useParams: () => ({ roomCode: "DEBUG1" }),
+    }),
+    // The invite screens link back to "/"; a plain anchor is enough here.
+    Link: ({ to, children, ...props }: { to: string; children?: unknown }) =>
+      createElement("a", { href: to, ...props }, children as never),
+  }
+})
 vi.mock("@/lib/realtime", () => {
   const socket = {
     connected: true,
@@ -159,7 +165,7 @@ async function press(key: string) {
   })
   await act(() => vi.advanceTimersByTime(20))
 }
-const staged = () => document.querySelectorAll('[aria-label="Staged card"]')
+const staged = () => document.querySelectorAll('[aria-label^="Staged card"]')
 const hint = () =>
   [...document.querySelectorAll('[role="status"]')].find((node) =>
     node.textContent?.includes("Can’t add this card to this play")
