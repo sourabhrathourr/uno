@@ -4,6 +4,18 @@ export type {
   AnalysisRoomSummary,
   AnalysisRoomsResponse,
 } from "./analysis"
+export {
+  AVATAR_IDS,
+  FEMALE_AVATAR_IDS,
+  MALE_AVATAR_IDS,
+  avatarGender,
+  avatarIdsForGender,
+  cleanAvatarId,
+  isAvatarId,
+  randomAvatarId,
+  uniqueAvatarId,
+} from "./avatars"
+export type { AvatarGender } from "./avatars"
 export { CHAT_EMOJIS, CHAT_GIFS, CHAT_PRESETS, CHAT_REACTIONS } from "./chat"
 export type {
   ChatReaction,

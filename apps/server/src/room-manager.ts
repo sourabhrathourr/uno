@@ -1,5 +1,7 @@
 import {
   CHAT_REACTIONS,
+  cleanAvatarId,
+  uniqueAvatarId,
   DJ_BOT_ID,
   DJ_BOT_NAME,
   type MusicTrack,
@@ -162,6 +164,7 @@ export class RoomManager {
       seat: 1,
       connected: false,
       now,
+      avatarId: cleanAvatarId(input.avatarId),
     })
 
     const room: ManagedRoom = {
@@ -296,6 +299,13 @@ export class RoomManager {
 
       const now = new Date().toISOString()
       player.name = playerName
+      const avatarId = uniqueAvatarId(
+        cleanAvatarId(input.avatarId),
+        room.players
+          .filter((candidate) => candidate.id !== player.id)
+          .map((candidate) => candidate.avatarId)
+      )
+      if (avatarId) player.avatarId = avatarId
       player.connected = true
       player.lastSeenAt = now
       touch(room, now)
@@ -320,6 +330,11 @@ export class RoomManager {
       seat: nextSeat(room),
       connected: true,
       now,
+      // Faces are unique within a room: a taken face is re-rolled.
+      avatarId: uniqueAvatarId(
+        cleanAvatarId(input.avatarId),
+        room.players.map((candidate) => candidate.avatarId)
+      ),
     })
 
     room.players.push(player)
@@ -1517,6 +1532,7 @@ function createPlayer(input: {
   seat: number
   connected: boolean
   now: string
+  avatarId?: string
 }): Player {
   return {
     id: randomUUID(),
@@ -1526,6 +1542,7 @@ function createPlayer(input: {
     connected: input.connected,
     joinedAt: input.now,
     lastSeenAt: input.now,
+    ...(input.avatarId ? { avatarId: input.avatarId } : {}),
   }
 }
 
