@@ -61,7 +61,7 @@ const ICON_BUTTON =
   PRESS +
   " [@media(hover:hover)]:hover:bg-white/[0.07] [@media(hover:hover)]:hover:text-white/90"
 const INPUT =
-  "h-11 w-full rounded-2xl border border-white/[0.08] bg-white/[0.04] text-base text-white/90 transition-[border-color,background-color] duration-150 outline-none placeholder:text-white/30 focus:border-white/20 focus:bg-white/[0.06] sm:h-10 sm:rounded-xl sm:text-sm"
+  "h-11 w-full rounded-2xl border border-white/[0.08] bg-white/[0.04] text-base text-white/90 transition-[border-color,background-color] duration-150 outline-none placeholder:text-white/30 focus:border-white/20 focus:bg-white/[0.06] sm:h-10 sm:rounded-xl sm:text-sm min-[681px]:h-11! min-[681px]:rounded-full! min-[681px]:border-transparent min-[681px]:bg-mw-surface-2 min-[681px]:font-mw min-[681px]:text-[15px]! min-[681px]:text-mw-text-1 min-[681px]:placeholder:text-mw-text-4 min-[681px]:focus:border-mw-hairline-strong min-[681px]:focus:bg-mw-surface-2"
 
 /* ------------------------------------------------------------------ */
 /* Audio-unlock flag: browsers block sound until the page is touched.  */
@@ -75,6 +75,35 @@ function setNeedsTap(next: boolean) {
   needsTap = next
   for (const listener of tapListeners) listener()
 }
+/** True while the browser blocks the room music until the page is tapped. */
+export function useMusicNeedsTap() {
+  return useNeedsTap()
+}
+
+/** Starts the room music inside a tap (browsers block autoplay). */
+export function unlockRoomMusic() {
+  unlockMusic()
+}
+
+let loadErrorValue: string | null = null
+const loadErrorListeners = new Set<() => void>()
+function setMusicLoadError(next: string | null) {
+  if (loadErrorValue === next) return
+  loadErrorValue = next
+  for (const listener of loadErrorListeners) listener()
+}
+/** The YouTube player's load error, for music UIs outside the panel. */
+export function useMusicLoadError() {
+  return useSyncExternalStore(
+    (listener) => {
+      loadErrorListeners.add(listener)
+      return () => loadErrorListeners.delete(listener)
+    },
+    () => loadErrorValue,
+    () => null
+  )
+}
+
 function useNeedsTap() {
   return useSyncExternalStore(
     (listener) => {
@@ -111,6 +140,10 @@ export function RoomMusic({ controller }: { controller: RoomMusicController }) {
   // A live DJ set takes over the room's speakers.
   const djLive = useDjLive()
   const { isLiked } = useLikedSongs()
+
+  useEffect(() => {
+    setMusicLoadError(loadError)
+  }, [loadError])
 
   useEffect(() => {
     let cancelled = false
@@ -298,6 +331,33 @@ export function RoomMusic({ controller }: { controller: RoomMusicController }) {
 /* ------------------------------------------------------------------ */
 /* Header button                                                       */
 /* ------------------------------------------------------------------ */
+
+/**
+ * The music header button's state, for mobile top bars that draw their own
+ * round button: label, open state, autoplay-blocked flag and the toggle.
+ */
+export function useMusicButton() {
+  const controller = useMusicController()
+  const panel = useMusicPanel()
+  const needsTap = useNeedsTap()
+  const status = controller?.snapshot?.status ?? "idle"
+  const playing = status === "playing"
+  const title = needsTap
+    ? "Tap to hear the room's music"
+    : playing
+      ? `Music: ${controller?.snapshot?.nowPlaying?.title ?? "playing"}`
+      : "Music"
+  return {
+    title,
+    open: panel.open,
+    needsTap,
+    playing,
+    toggle: () => {
+      if (needsTap) unlockMusic()
+      panel.toggle()
+    },
+  }
+}
 
 export function MusicButton() {
   const controller = useMusicController()
@@ -487,9 +547,6 @@ function MusicPanel({
   loadError: string | null
 }) {
   const panel = useMusicPanel()
-  const [tab, setTab] = useState<Tab>("search")
-  const snapshot = controller.snapshot
-  const { liked } = useLikedSongs()
   const { sheetRef, handlers } = useSheetDrag(() => panel.setOpen(false))
   const slot = useChatSlotRect(panel.open)
 
@@ -501,13 +558,6 @@ function MusicPanel({
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [panel.open])
-
-  const tabs: Array<{ id: Tab; label: string; count?: number }> = [
-    { id: "search", label: "Search" },
-    { id: "queue", label: "Queue", count: snapshot?.queue.length },
-    { id: "history", label: "History" },
-    { id: "liked", label: "Liked", count: liked.length },
-  ]
 
   return (
     <>
@@ -531,15 +581,16 @@ function MusicPanel({
           `transition-[transform,opacity] duration-[320ms] ${EASE_DRAWER} motion-reduce:transition-opacity sm:duration-[240ms] ` +
           (slot
             ? // Desktop: sits exactly over the room chat, same size and shape.
-              "rounded-2xl border border-white/10 shadow-[0_18px_56px_rgba(0,0,0,0.28)] " +
+              "rounded-2xl border border-white/10 shadow-[0_18px_56px_rgba(0,0,0,0.28)] min-[681px]:rounded-mw-lg min-[681px]:border-0 min-[681px]:bg-mw-surface-1 min-[681px]:font-mw min-[681px]:text-mw-text-1 min-[681px]:shadow-mw-pop min-[681px]:ring-1 min-[681px]:ring-mw-hairline " +
               (panel.open
                 ? "translate-y-0 opacity-100"
                 : "pointer-events-none translate-y-2 opacity-0 motion-reduce:translate-y-0")
             : // Phone: bottom sheet. No chat column: floating side panel.
-              "inset-x-0 bottom-0 h-[min(88dvh,760px)] rounded-t-[28px] border-t border-white/[0.08] pb-[env(safe-area-inset-bottom)] shadow-[0_-24px_80px_rgba(0,0,0,0.6)] " +
-              "sm:inset-x-auto sm:top-3 sm:right-3 sm:bottom-3 sm:h-auto sm:w-[384px] sm:rounded-3xl sm:border sm:border-white/10 sm:pb-0 sm:shadow-[0_24px_80px_rgba(0,0,0,0.55)] " +
+              "inset-x-0 bottom-0 h-[min(88dvh,760px)] rounded-t-[28px] border-t border-white/[0.08] pb-[env(safe-area-inset-bottom)] " +
+              "sm:inset-x-auto sm:top-3 sm:right-3 sm:bottom-3 sm:h-auto sm:w-[384px] sm:rounded-3xl sm:border sm:border-white/10 sm:pb-0 sm:shadow-[0_24px_80px_rgba(0,0,0,0.55)] min-[681px]:top-4! min-[681px]:right-4! min-[681px]:bottom-4! min-[681px]:w-[400px]! min-[681px]:rounded-mw-xl! min-[681px]:border-0! min-[681px]:bg-mw-surface-1 min-[681px]:font-mw min-[681px]:text-mw-text-1 min-[681px]:shadow-mw-pop! min-[681px]:ring-1 min-[681px]:ring-mw-hairline " +
               (panel.open
-                ? "translate-y-0 opacity-100 sm:translate-x-0"
+                ? // Shadow only while open: closed, it would bleed up from below the screen.
+                  "translate-y-0 opacity-100 shadow-[0_-24px_80px_rgba(0,0,0,0.6)] sm:translate-x-0"
                 : "pointer-events-none translate-y-full motion-reduce:translate-x-0 motion-reduce:translate-y-0 motion-reduce:opacity-0 sm:translate-x-[calc(100%+1rem)] sm:translate-y-0 sm:opacity-0"))
         }
       >
@@ -549,98 +600,130 @@ function MusicPanel({
             aria-hidden="true"
             className="mx-auto mt-2.5 h-1 w-9 rounded-full bg-white/20 sm:hidden"
           />
-          <header className="flex items-center justify-between px-5 pt-3 pb-3 sm:px-4 sm:pt-4">
-            <h2 className="text-[15px] font-semibold tracking-tight text-white/92 sm:text-sm">
+          <header className="flex items-center justify-between px-5 pt-3 pb-3 sm:px-4 sm:pt-4 min-[681px]:px-5! min-[681px]:pt-5! min-[681px]:pb-4">
+            <h2 className="text-[15px] font-semibold tracking-tight text-white/92 sm:text-sm min-[681px]:text-[22px]! min-[681px]:leading-7 min-[681px]:font-[800] min-[681px]:tracking-[-0.02em] min-[681px]:text-mw-text-1">
               Music
             </h2>
             <button
               type="button"
               onClick={() => panel.setOpen(false)}
               aria-label="Close music"
-              className={ICON_BUTTON + " -mr-1.5"}
+              className={
+                ICON_BUTTON +
+                " -mr-1.5 min-[681px]:mr-0 min-[681px]:size-10 min-[681px]:cursor-pointer min-[681px]:bg-mw-surface-2 min-[681px]:text-mw-text-1 min-[681px]:[@media(hover:hover)]:hover:bg-mw-surface-3 min-[681px]:[@media(hover:hover)]:hover:text-mw-text-1"
+              }
             >
               <X className="size-4" strokeWidth={2} />
             </button>
           </header>
         </div>
 
-        <NowPlaying controller={controller} loadError={loadError} />
-
-        <nav aria-label="Music library" className="mt-4 shrink-0 px-4 sm:mt-3">
-          <div className="flex w-full gap-0.5 rounded-full bg-white/[0.04] p-1">
-            {tabs.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                aria-pressed={tab === item.id}
-                className={
-                  "flex h-8 min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-1 text-[13px] font-medium sm:text-xs " +
-                  PRESS +
-                  " " +
-                  (tab === item.id
-                    ? "bg-white text-neutral-950 shadow-[0_2px_8px_rgba(0,0,0,0.3)]"
-                    : "text-white/55 [@media(hover:hover)]:hover:text-white/88")
-                }
-              >
-                {item.label}
-                {item.count ? (
-                  <span
-                    className={
-                      "text-[11px] tabular-nums " +
-                      (tab === item.id ? "text-neutral-500" : "text-white/35")
-                    }
-                  >
-                    {item.count}
-                  </span>
-                ) : null}
-              </button>
-            ))}
-          </div>
-        </nav>
-
-        <div className="uno-scrollbar mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-4">
-          {tab === "search" && (
-            <SearchTab
-              controller={controller}
-              searchAvailable={snapshot?.searchAvailable ?? false}
-            />
-          )}
-          {tab === "queue" && <QueueTab controller={controller} />}
-          {tab === "history" && (
-            <TrackList
-              tracks={snapshot?.history ?? []}
-              controller={controller}
-              empty="Songs played in this room show up here."
-            />
-          )}
-          {tab === "liked" && (
-            <TrackList
-              tracks={liked}
-              controller={controller}
-              showLikers
-              empty="Tap ♥ on any song to keep it here. Your liked songs follow you to every room."
-            />
-          )}
-        </div>
-
-        {controller.error && (
-          <p
-            role="alert"
-            className="mx-3 mb-3 flex items-start justify-between gap-2 rounded-2xl bg-red-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-red-100 shadow-[inset_0_0_0_1px_rgba(248,113,113,0.18)]"
-          >
-            {controller.error}
-            <button
-              type="button"
-              onClick={controller.clearError}
-              aria-label="Dismiss"
-              className="-m-1 grid size-6 shrink-0 place-items-center text-red-100/60 hover:text-red-100"
-            >
-              <X className="size-3.5" strokeWidth={2} />
-            </button>
-          </p>
-        )}
+        <MusicLibrary controller={controller} loadError={loadError} />
       </section>
+    </>
+  )
+}
+
+/**
+ * Now playing, the library tabs and their lists: the body of the music
+ * panel. Exported so the mobile table sheet can show the same library.
+ */
+export function MusicLibrary({
+  controller,
+  loadError,
+}: {
+  controller: RoomMusicController
+  loadError: string | null
+}) {
+  const [tab, setTab] = useState<Tab>("search")
+  const snapshot = controller.snapshot
+  const { liked } = useLikedSongs()
+
+  const tabs: Array<{ id: Tab; label: string; count?: number }> = [
+    { id: "search", label: "Search" },
+    { id: "queue", label: "Queue", count: snapshot?.queue.length },
+    { id: "history", label: "History" },
+    { id: "liked", label: "Liked", count: liked.length },
+  ]
+
+  return (
+    <>
+      <NowPlaying controller={controller} loadError={loadError} />
+
+      <nav aria-label="Music library" className="mt-4 shrink-0 px-4 sm:mt-3 min-[681px]:mt-4!">
+        <div className="flex w-full gap-0.5 rounded-full bg-white/[0.04] p-1 min-[681px]:bg-mw-surface-2">
+          {tabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              aria-pressed={tab === item.id}
+              className={
+                "flex h-8 min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-1 text-[13px] font-medium sm:text-xs min-[681px]:h-9 min-[681px]:cursor-pointer min-[681px]:text-[14px]! min-[681px]:font-bold " +
+                PRESS +
+                " " +
+                (tab === item.id
+                  ? "bg-white text-neutral-950 shadow-[0_2px_8px_rgba(0,0,0,0.3)] min-[681px]:bg-mw-selected min-[681px]:text-mw-on-selected"
+                  : "text-white/55 [@media(hover:hover)]:hover:text-white/88 min-[681px]:text-mw-text-2")
+              }
+            >
+              {item.label}
+              {item.count ? (
+                <span
+                  className={
+                    "text-[11px] tabular-nums " +
+                    (tab === item.id ? "text-neutral-500" : "text-white/35")
+                  }
+                >
+                  {item.count}
+                </span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      <div className="uno-scrollbar mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-4">
+        {tab === "search" && (
+          <SearchTab
+            controller={controller}
+            searchAvailable={snapshot?.searchAvailable ?? false}
+          />
+        )}
+        {tab === "queue" && <QueueTab controller={controller} />}
+        {tab === "history" && (
+          <TrackList
+            tracks={snapshot?.history ?? []}
+            controller={controller}
+            empty="Songs played in this room show up here."
+          />
+        )}
+        {tab === "liked" && (
+          <TrackList
+            tracks={liked}
+            controller={controller}
+            showLikers
+            empty="Tap ♥ on any song to keep it here. Your liked songs follow you to every room."
+          />
+        )}
+      </div>
+
+      {controller.error && (
+        <p
+          role="alert"
+          className="mx-3 mb-3 flex items-start justify-between gap-2 rounded-2xl bg-red-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-red-100 shadow-[inset_0_0_0_1px_rgba(248,113,113,0.18)]"
+        >
+          {controller.error}
+          <button
+            type="button"
+            onClick={controller.clearError}
+            aria-label="Dismiss"
+            className="-m-1 grid size-6 shrink-0 place-items-center text-red-100/60 hover:text-red-100"
+          >
+            <X className="size-3.5" strokeWidth={2} />
+          </button>
+        </p>
+      )}
     </>
   )
 }
@@ -655,13 +738,15 @@ function NowPlaying({
   const track = controller.snapshot?.nowPlaying ?? null
   if (!controller.snapshot || !track) {
     return (
-      <div className="mx-4 flex items-center gap-3 rounded-[22px] bg-white/[0.035] p-3 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.05)]">
-        <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-white/[0.05] text-white/40">
+      <div className="mx-4 flex items-center gap-3 rounded-[22px] bg-white/[0.035] p-3 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.05)] min-[681px]:rounded-mw-lg min-[681px]:bg-mw-surface-2 min-[681px]:shadow-none">
+        <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-white/[0.05] text-white/40 min-[681px]:rounded-mw-md min-[681px]:bg-mw-surface-3 min-[681px]:text-mw-text-3">
           <Music2 className="size-5" strokeWidth={1.8} />
         </span>
         <div className="min-w-0">
-          <p className="text-sm font-medium text-white/85">Nothing playing</p>
-          <p className="mt-0.5 text-xs leading-relaxed text-white/42">
+          <p className="text-sm font-medium text-white/85 min-[681px]:text-[16px] min-[681px]:font-bold min-[681px]:text-mw-text-1">
+            Nothing playing
+          </p>
+          <p className="mt-0.5 text-xs leading-relaxed text-white/42 min-[681px]:text-[14px] min-[681px]:text-mw-text-3">
             Search below, or tag{" "}
             <span className="font-medium text-white/70">@DJ</span> in chat.
           </p>
@@ -697,7 +782,7 @@ function NowPlayingCard({
   const canGoBack = snapshot.canGoBack || track.durationSec !== null
 
   return (
-    <div className="mx-4 rounded-[22px] bg-white/[0.035] p-3 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.05)]">
+    <div className="mx-4 rounded-[22px] bg-white/[0.035] p-3 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.05)] min-[681px]:rounded-mw-lg min-[681px]:bg-mw-surface-2 min-[681px]:p-4 min-[681px]:shadow-none">
       <div className="flex items-center gap-3">
         <img
           src={track.thumbnailUrl}
@@ -706,10 +791,10 @@ function NowPlayingCard({
           className="size-14 shrink-0 rounded-2xl object-cover outline outline-1 -outline-offset-1 outline-white/10"
         />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] leading-5 font-semibold text-white/94 sm:text-sm">
+          <p className="truncate text-[15px] leading-5 font-semibold text-white/94 sm:text-sm min-[681px]:text-[16px]! min-[681px]:font-bold min-[681px]:text-mw-text-1">
             {track.title}
           </p>
-          <p className="mt-0.5 truncate text-xs text-white/50">
+          <p className="mt-0.5 truncate text-xs text-white/50 min-[681px]:text-[13px] min-[681px]:text-mw-text-2">
             {track.artist}
           </p>
           <p className="mt-0.5 truncate text-[11px] text-white/34">
@@ -750,7 +835,7 @@ function NowPlayingCard({
             aria-label={playing ? "Pause for everyone" : "Play for everyone"}
             title={playing ? "Pause for everyone" : "Play for everyone"}
             className={
-              "grid size-11 place-items-center rounded-full bg-white text-neutral-950 shadow-[0_6px_18px_rgba(0,0,0,0.35)] " +
+              "grid size-11 place-items-center rounded-full bg-white text-neutral-950 shadow-[0_6px_18px_rgba(0,0,0,0.35)] min-[681px]:cursor-pointer min-[681px]:bg-mw-primary min-[681px]:text-mw-on-primary " +
               PRESS +
               " [@media(hover:hover)]:hover:bg-white/90"
             }
@@ -796,7 +881,7 @@ function NowPlayingCard({
           type="button"
           onClick={unlockMusic}
           className={
-            "mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-2xl bg-white text-[13px] font-medium text-neutral-950 " +
+            "mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-2xl bg-white text-[13px] font-medium text-neutral-950 min-[681px]:mt-3 min-[681px]:h-11 min-[681px]:cursor-pointer min-[681px]:rounded-full min-[681px]:bg-mw-primary min-[681px]:text-[15px] min-[681px]:font-[800] min-[681px]:text-mw-on-primary " +
             PRESS
           }
         >
@@ -1439,7 +1524,7 @@ function TrackActions({
       {menuOpen && (
         <div
           role="menu"
-          className="absolute top-full right-0 z-10 mt-1 w-48 origin-top-right rounded-2xl border border-white/10 bg-[#161512] p-1.5 shadow-[0_18px_44px_rgba(0,0,0,0.55)] motion-safe:animate-[music-pop_160ms_cubic-bezier(0.23,1,0.32,1)]"
+          className="absolute top-full right-0 z-10 mt-1 w-48 origin-top-right rounded-2xl border border-white/10 bg-[#161512] p-1.5 shadow-[0_18px_44px_rgba(0,0,0,0.55)] min-[681px]:rounded-mw-md min-[681px]:border-0 min-[681px]:bg-mw-surface-1 min-[681px]:font-mw min-[681px]:shadow-mw-pop min-[681px]:ring-1 min-[681px]:ring-mw-hairline motion-safe:animate-[music-pop_160ms_cubic-bezier(0.23,1,0.32,1)]"
         >
           <style>{`@keyframes music-pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}`}</style>
           <MenuItem

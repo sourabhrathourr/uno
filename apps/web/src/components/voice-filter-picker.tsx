@@ -25,7 +25,7 @@ import type { VoiceFilterId } from "../lib/voice-filter-presets"
 import type { VoiceFilterControls } from "../lib/use-voice-filters"
 import { TOOLBAR_BUTTON, TOOLBAR_BUTTON_ON } from "@/components/toolbar"
 
-const FILTER_ICONS = {
+export const FILTER_ICONS = {
   normal: AudioLines,
   cat: Cat,
   robot: Bot,
