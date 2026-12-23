@@ -4,6 +4,8 @@
 @import "@fontsource-variable/geist";
 
 @custom-variant dark (&:is(.dark *));
+/* Mobile web: matches useIsMobileWeb() in apps/web/src/mweb. */
+@custom-variant mweb (@media (max-width: 680px));
 @source "../../../apps/**/*.{ts,tsx}";
 @source "../../../components/**/*.{ts,tsx}";
 @source "../**/*.{ts,tsx}";
@@ -49,6 +51,55 @@
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
   --font-sans: 'Geist Variable', sans-serif;
+
+  /* Mobile web (mweb) tokens as utilities: bg-mw-surface-1, text-mw-text-2,
+     rounded-mw-pill, shadow-mw-pop, ease-mw-out ... Values live in :root
+     below under the --mw-* prefix; only mobile components use them. */
+  --font-mw: var(--mw-font);
+  --color-mw-bg: var(--mw-bg);
+  --color-mw-surface-1: var(--mw-surface-1);
+  --color-mw-surface-2: var(--mw-surface-2);
+  --color-mw-surface-3: var(--mw-surface-3);
+  --color-mw-hairline: var(--mw-hairline);
+  --color-mw-hairline-strong: var(--mw-hairline-strong);
+  --color-mw-text-1: var(--mw-text-1);
+  --color-mw-text-2: var(--mw-text-2);
+  --color-mw-text-3: var(--mw-text-3);
+  --color-mw-text-4: var(--mw-text-4);
+  --color-mw-primary: var(--mw-primary);
+  --color-mw-primary-hover: var(--mw-primary-hover);
+  --color-mw-primary-press: var(--mw-primary-press);
+  --color-mw-selected: var(--mw-selected);
+  --color-mw-selected-press: var(--mw-selected-press);
+  --color-mw-on-selected: var(--mw-on-selected);
+  --color-mw-on-primary: var(--mw-on-primary);
+  --color-mw-secondary: var(--mw-secondary);
+  --color-mw-secondary-press: var(--mw-secondary-press);
+  --color-mw-on-secondary: var(--mw-on-secondary);
+  --color-mw-red: var(--mw-red);
+  --color-mw-yellow: var(--mw-yellow);
+  --color-mw-green: var(--mw-green);
+  --color-mw-blue: var(--mw-blue);
+  --color-mw-orange: var(--mw-orange);
+  --color-mw-red-tint: var(--mw-red-tint);
+  --color-mw-yellow-tint: var(--mw-yellow-tint);
+  --color-mw-green-tint: var(--mw-green-tint);
+  --color-mw-blue-tint: var(--mw-blue-tint);
+  --color-mw-orange-tint: var(--mw-orange-tint);
+  --color-mw-danger: var(--mw-danger);
+  --color-mw-scrim: var(--mw-scrim);
+  --radius-mw-sm: var(--mw-radius-sm);
+  --radius-mw-md: var(--mw-radius-md);
+  --radius-mw-lg: var(--mw-radius-lg);
+  --radius-mw-xl: var(--mw-radius-xl);
+  --radius-mw-sheet: var(--mw-radius-sheet);
+  --radius-mw-pill: var(--mw-radius-pill);
+  --shadow-mw-pop: var(--mw-shadow-pop);
+  --shadow-mw-sheet: var(--mw-shadow-sheet);
+  --shadow-mw-pill: var(--mw-shadow-pill);
+  --ease-mw-out: var(--mw-ease-out);
+  --ease-mw-in-out: var(--mw-ease-in-out);
+  --ease-mw-spring: var(--mw-ease-spring);
 }
 
 :root {
@@ -84,6 +135,119 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+}
+
+/* Figtree (Erik Kennedy, SIL Open Font License 1.1; see
+   apps/web/public/fonts/figtree/OFL.txt). Variable 300-900, latin and
+   latin-ext, from @fontsource-variable/figtree 5.3.1. Only mobile screens use
+   it (font-mw), so desktop never downloads it. */
+@font-face {
+  font-family: "Figtree";
+  src: url("/fonts/figtree/figtree-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Figtree";
+  src: url("/fonts/figtree/figtree-latin-wght-normal.woff2") format("woff2");
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ---------------------------------------------------------------------------
+   Mobile web (mweb) design tokens. Namespaced --mw-*, consumed only by
+   apps/web/src/mweb components and `mweb:` utilities, so desktop never reads
+   them. Defined on :root (not a wrapper) so portalled sheets see them too.
+   The app is dark-only today (no theme toggle); these are the dark values.
+   Spacing follows Tailwind's 4px grid: 1, 2, 3, 4, 5, 6, 8, 10, 14.
+   ------------------------------------------------------------------------- */
+:root {
+  /* Neutral ramp: the old Uno app's warm near-blacks and browns. No cool
+     greys, no blue surfaces. */
+  --mw-bg: #0d0b09;
+  --mw-surface-1: #171411; /* deep: sheets, popovers */
+  --mw-surface-2: #241b15; /* raised: dark pills, icon discs, inputs */
+  --mw-surface-3: #30241b; /* pressed / selected */
+  --mw-hairline: rgb(255 236 214 / 0.08);
+  --mw-hairline-strong: #4a3a2d; /* empty seat rings, focus */
+  --mw-text-1: #f7f0e7; /* warm off-white */
+  --mw-text-2: #c2b3a3; /* muted (9:1 on bg) */
+  --mw-text-3: #a39383; /* labels, "Host", helper lines (6.6:1 on bg, 5.7:1 on surface-2) */
+  --mw-text-4: #6f6255; /* placeholders */
+  /* Primary = Uno red (the old red Draw button). White text is 5.1:1;
+     hover and pressed only go darker so contrast never drops. */
+  --mw-primary: #d81f26;
+  --mw-primary-hover: #c71b22; /* 5.8:1 */
+  --mw-primary-press: #b0161c; /* 7.1:1 */
+  --mw-on-primary: #ffffff;
+  /* Light "on / selected" state (toggles, segmented picks, mic on, chat
+     bubbles you sent). Not an action colour. */
+  --mw-selected: #f7f0e7;
+  --mw-selected-press: #e4dace;
+  --mw-on-selected: #0d0b09;
+  --mw-secondary: #241b15;
+  --mw-secondary-press: #30241b;
+  --mw-on-secondary: #f7f0e7;
+  /* Uno accents: highlights, turn glow, colour in play. */
+  --mw-red: #e0262d;
+  --mw-yellow: #fbbf24;
+  --mw-green: #22c55e;
+  --mw-blue: #38bdf8;
+  --mw-orange: #f97316;
+  --mw-red-tint: #3d1411;
+  --mw-yellow-tint: #43331a;
+  --mw-green-tint: #16341f;
+  --mw-blue-tint: #142f3b;
+  --mw-orange-tint: #43230f;
+  --mw-danger: #ff7a6e; /* on the 16% red tint: about 6:1 */
+  --mw-scrim: rgb(0 0 0 / 0.56);
+  --mw-radius-sm: 12px;
+  --mw-radius-md: 16px;
+  --mw-radius-lg: 22px;
+  --mw-radius-xl: 28px;
+  --mw-radius-sheet: 28px;
+  --mw-radius-pill: 999px;
+  --mw-gutter: 20px; /* screen side padding */
+  --mw-gutter-wide: 23px; /* full-width pill stacks (start options) */
+  --mw-top-inset: 14px; /* top bar distance from the safe area */
+  --mw-icon-button: 44px;
+  --mw-pill-height: 54px; /* primary / secondary pills */
+  --mw-pill-height-sm: 45px; /* bottom action bar pills */
+  --mw-pill-width-hero: 210px; /* centred pills on the intro */
+  --mw-font: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --mw-shadow-pop: 0 18px 48px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.3);
+  --mw-shadow-sheet: 0 -24px 64px rgb(0 0 0 / 0.55);
+  --mw-shadow-pill: 0 10px 24px rgb(0 0 0 / 0.28);
+  --mw-dur-fast: 140ms;
+  --mw-dur-base: 220ms;
+  --mw-dur-slow: 380ms;
+  --mw-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --mw-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --mw-ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --mw-safe-top: env(safe-area-inset-top, 0px);
+  --mw-safe-right: env(safe-area-inset-right, 0px);
+  --mw-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --mw-safe-left: env(safe-area-inset-left, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --mw-dur-fast: 1ms;
+    --mw-dur-base: 1ms;
+    --mw-dur-slow: 1ms;
+  }
 }
 
 .dark {
@@ -182,5 +346,108 @@
   100% {
     transform: scale(1);
     opacity: 1;
+  }
+}
+
+/* The original Uno wood table (ported from the old room page, 79d0ea7):
+   sheen, planks, brown base, white/12 border, deep drop shadow and an inner
+   vignette. Shared by the mobile stadium and the desktop table; set the
+   shape (border-radius) on the element. Add data-drop="active" | "dragging"
+   for the card-drag states. Lives in the components layer so utilities
+   (absolute, rounded-*, border-*) still win. The ::before vignette needs a
+   positioned element; isolation keeps it behind the children. */
+@layer components {
+  .uno-wood-table {
+    isolation: isolate;
+    border: 1px solid rgb(255 255 255 / 0.12);
+    background-image:
+      linear-gradient(
+        135deg,
+        rgb(255 255 255 / 0.09),
+        rgb(255 255 255 / 0) 18%,
+        rgb(0 0 0 / 0.18) 62%
+      ),
+      repeating-linear-gradient(
+        92deg,
+        rgb(255 255 255 / 0.035) 0 10px,
+        rgb(0 0 0 / 0.05) 10px 22px
+      ),
+      linear-gradient(90deg, #5a341d, #7a4829 38%, #4b2917);
+    background-color: #5a341d;
+    box-shadow: 0 30px 90px rgb(0 0 0 / 0.5);
+    transition:
+      border-color var(--mw-dur-base) var(--mw-ease-out),
+      box-shadow var(--mw-dur-base) var(--mw-ease-out);
+  }
+
+  .uno-wood-table::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background: rgb(0 0 0 / 0.08);
+    box-shadow:
+      inset 0 0 0 1px rgb(0 0 0 / 0.32),
+      inset 0 0 0 2px rgb(255 255 255 / 0.045),
+      inset 0 24px 80px rgb(0 0 0 / 0.32);
+  }
+
+  .uno-wood-table[data-drop="dragging"] {
+    border-color: rgb(255 255 255 / 0.22);
+  }
+
+  .uno-wood-table[data-drop="active"] {
+    border-color: rgb(255 255 255 / 0.35);
+    box-shadow:
+      0 30px 90px rgb(0 0 0 / 0.5),
+      inset 0 0 0 2px rgb(255 255 255 / 0.16);
+  }
+}
+
+/* Mobile web: avatar cloud drift (intro screen). */
+@keyframes mw-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes mw-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes mw-rise-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-mw-motion] {
+    animation: none !important;
+  }
+
+  /* Mobile bottom sheet (vaul): open/close instantly. */
+  [data-mw-sheet],
+  [data-vaul-overlay]:has(+ [data-mw-sheet]) {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
   }
 }

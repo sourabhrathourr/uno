@@ -11,6 +11,11 @@ export type Player = {
   connected: boolean
   joinedAt: string
   lastSeenAt: string
+  /**
+   * Chosen avatar id (see ./avatars). Optional: rooms and clients from before
+   * avatars existed have none, and the UI falls back to its older look.
+   */
+  avatarId?: string
 }
 
 export type HouseRules = {

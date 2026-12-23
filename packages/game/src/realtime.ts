@@ -85,6 +85,8 @@ export type CommandResult<T> =
 export type CreateRoomRequest = {
   playerName: string
   sessionId: string
+  /** Optional avatar id (see ./avatars); unknown ids are ignored. */
+  avatarId?: string
   houseRules?: Partial<HouseRules>
 }
 
@@ -97,6 +99,8 @@ export type JoinRoomInput = {
   code: string
   playerName: string
   sessionId: string
+  /** Optional avatar id (see ./avatars); unknown ids are ignored. */
+  avatarId?: string
 }
 
 export type JoinRoomResponse = {
