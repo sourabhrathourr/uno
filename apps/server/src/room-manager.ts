@@ -1414,6 +1414,15 @@ export class RoomManager {
     const resolvedAtMs = Date.now()
     const resolvedAt = new Date(resolvedAtMs).toISOString()
 
+    if (
+      room.status === "playing" &&
+      room.gameState &&
+      settlePartyChoices(room.gameState, gameContext(room))
+    ) {
+      syncRoomStatus(room)
+      this.schedulePartyChoices(room)
+    }
+
     const closePoll = (
       status: "passed" | "failed",
       result: "kicked" | "full-kicked" | "not-kicked"
@@ -1508,7 +1517,9 @@ export class RoomManager {
     for (const [sessionId, mappedPlayerId] of room.sessionToPlayerId) {
       if (mappedPlayerId !== target.id) continue
       room.sessionToPlayerId.delete(sessionId)
-      room.fullKickBlockedSessionIds.add(sessionId)
+      if (room.status !== "finished") {
+        room.fullKickBlockedSessionIds.add(sessionId)
+      }
     }
 
     this.clearChatTyping(room, target.id)

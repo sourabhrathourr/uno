@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { GameState } from "@workspace/game"
 
 import { RoomManager } from "./room-manager"
 
@@ -794,6 +795,69 @@ describe("RoomManager full vote-kick", () => {
     ).toMatchObject({ status: "failed", result: "not-kicked" })
     expect(after.data.voteKick.cooldowns).toEqual([])
     expect(playerDId).toBeTruthy()
+  })
+
+  it("does not evict or block a player when an overdue party choice finishes the match before full-kick resolves", () => {
+    const evicted: string[] = []
+    const { manager, code, hostId, playerBId, playerCId } =
+      startedFourPlayerRoom({
+        onPlayerEvicted: (event) => evicted.push(event.playerId),
+      })
+
+    const soft = manager.startVoteKick(code, hostId, playerCId)
+    if (!soft.ok) throw new Error("soft failed")
+    manager.castVoteKick(
+      code,
+      playerBId,
+      soft.data.voteKick.activeVoteKickId!,
+      "yes"
+    )
+    vi.advanceTimersByTime(25_000)
+
+    const full = manager.startVoteKick(code, hostId, playerCId)
+    if (!full.ok) throw new Error("full failed")
+    const fullId = full.data.voteKick.activeVoteKickId!
+    manager.castVoteKick(code, playerBId, fullId, "yes")
+
+    // Simulate an overdue last-gift choice that will finish the match when
+    // settlePartyChoices runs during full-kick resolution (leaving only D active)
+    const managedRoom = (
+      manager as unknown as {
+        rooms: Map<string, { gameState: GameState; fullKickBlockedSessionIds: Set<string> }>
+      }
+    ).rooms.get(code)!
+    managedRoom.gameState.eliminatedPlayerIds = [hostId, playerBId]
+    managedRoom.gameState.lastGifts = [
+      {
+        id: "overdue-gift",
+        playerId: playerBId,
+        cards: [],
+        expiresAt: Date.now() - 1,
+      },
+    ]
+
+    vi.advanceTimersByTime(25_000)
+
+    const after = manager.getRoom(code)
+    expect(after.ok).toBe(true)
+    if (!after.ok) return
+    expect(after.data.status).toBe("finished")
+    expect(evicted).toEqual([])
+    expect(managedRoom.fullKickBlockedSessionIds.size).toBe(0)
+    expect(after.data.players.some((p) => p.id === playerCId)).toBe(true)
+    expect(
+      after.data.chatMessages.find((m) => m.id === fullId)?.voteKick
+    ).toMatchObject({ status: "failed", result: "not-kicked" })
+    expect(after.data.voteKick.cooldowns).toEqual([])
+
+    const restarted = manager.restartRoom(
+      code,
+      after.data.crownPlayerId ?? hostId
+    )
+    expect(restarted.ok).toBe(true)
+    expect(
+      manager.joinRoom({ code, playerName: "C", sessionId: "session-c" }).ok
+    ).toBe(true)
   })
 })
 
