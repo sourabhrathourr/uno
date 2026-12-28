@@ -11,9 +11,10 @@ export type ChatMessageKind =
   | "vote-kick"
   | "bot"
 export type ChatChannel = "public" | "squad"
+export type VoteKickKind = "soft" | "full"
 export type VoteKickChoice = "yes" | "no"
 export type VoteKickStatus = "open" | "passed" | "failed"
-export type VoteKickResult = "kicked" | "not-kicked"
+export type VoteKickResult = "kicked" | "full-kicked" | "not-kicked"
 
 export type SendChatMessageInput = {
   channel?: ChatChannel
@@ -57,6 +58,7 @@ export type VoteKickVote = {
 
 export type VoteKickPoll = {
   id: string
+  kind?: VoteKickKind
   initiatorPlayerId: string
   initiatorPlayerName: string
   targetPlayerId: string

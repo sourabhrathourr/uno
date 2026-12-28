@@ -803,6 +803,76 @@ export function voteKickPlayer(
   return ok(game)
 }
 
+export function removeFullKickedPlayer(
+  game: GameState,
+  context: GameContext,
+  targetPlayerId: string
+): CommandResult<GameState> {
+  if (isGameFinished(game)) {
+    return fail("game-finished", "This match is finished.")
+  }
+  if (!game.playerOrder.includes(targetPlayerId)) {
+    return fail("player-not-found", "That player is not part of this match.")
+  }
+  if (!game.voteKickedPlayerIds.includes(targetPlayerId)) {
+    return fail(
+      "player-not-vote-kicked",
+      "Only a vote-kicked player can be full-kicked."
+    )
+  }
+
+  const targetName = playerName(context, targetPlayerId)
+  removePlayerFromActivePlay(game, targetPlayerId)
+
+  game.playerOrder = game.playerOrder.filter((id) => id !== targetPlayerId)
+  game.voteKickedPlayerIds = game.voteKickedPlayerIds.filter(
+    (id) => id !== targetPlayerId
+  )
+  game.eliminatedPlayerIds = game.eliminatedPlayerIds.filter(
+    (id) => id !== targetPlayerId
+  )
+  game.waitingPlayerIds = (game.waitingPlayerIds ?? []).filter(
+    (id) => id !== targetPlayerId
+  )
+  game.tradeUsedPlayerIds = game.tradeUsedPlayerIds.filter(
+    (id) => id !== targetPlayerId
+  )
+  game.supportLinks = game.supportLinks.filter(
+    (link) =>
+      link.supporterPlayerId !== targetPlayerId &&
+      link.supportedPlayerId !== targetPlayerId
+  )
+  game.supportHistory = game.supportHistory.filter(
+    (entry) =>
+      entry.supporterPlayerId !== targetPlayerId &&
+      entry.supportedPlayerId !== targetPlayerId
+  )
+  game.supportRequests = game.supportRequests.filter(
+    (request) =>
+      request.supporterPlayerId !== targetPlayerId &&
+      request.supportedPlayerId !== targetPlayerId
+  )
+  game.supportBlocks = game.supportBlocks.filter(
+    (block) =>
+      block.supporterPlayerId !== targetPlayerId &&
+      block.supportedPlayerId !== targetPlayerId
+  )
+  game.avatarEmojiReactions = game.avatarEmojiReactions.filter(
+    (reaction) => reaction.playerId !== targetPlayerId
+  )
+
+  delete game.handsByPlayerId[targetPlayerId]
+  delete game.statsByPlayerId[targetPlayerId]
+  delete game.partyReceiptsByPlayerId[targetPlayerId]
+
+  pushEvent(game, {
+    type: "player-full-kicked",
+    playerId: targetPlayerId,
+    message: `${targetName} was removed from the room.`,
+  })
+  return ok(game)
+}
+
 export function releaseInactiveSupportLinks(
   game: GameState,
   context: GameContext

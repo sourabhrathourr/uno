@@ -305,12 +305,19 @@ export type ClientToServerEvents = {
   ) => void
 }
 
+export type RoomEvictedEvent = {
+  roomCode: string
+  reason: "full-kicked"
+  message: string
+}
+
 export type ServerToClientEvents = {
   "room:snapshot": (snapshot: RoomSnapshot) => void
   "game:playerState": (snapshot: PlayerGameSnapshot) => void
   "room:chatTyping": (players: ChatTypingPlayer[]) => void
   "room:playerSocial": (snapshot: PlayerSocialSnapshot) => void
   "room:event": (event: RoomEvent) => void
+  "room:evicted": (event: RoomEvictedEvent) => void
   "voice:unavailable": (error: GameError) => void
   "voice:state": (event: VoiceStateEvent) => void
   "voice:signal": (event: VoiceSignalEvent) => void
