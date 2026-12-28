@@ -58,6 +58,25 @@ const rooms = new RoomManager({
   onRoomExpired: clearExpiredRoomRuntimeState,
   onChatTypingUpdated: (code, players) =>
     io.to(code).emit("room:chatTyping", players),
+  onPlayerEvicted: ({ code, playerId, socketIds, reason, message }) => {
+    for (const socketId of socketIds) {
+      const targetSocket = io.sockets.sockets.get(socketId)
+      if (!targetSocket) continue
+      voice.release(targetSocket)
+      targetSocket.emit("room:evicted", {
+        roomCode: code,
+        reason,
+        message,
+      })
+      targetSocket.leave(code)
+      targetSocket.data.roomCode = undefined
+      targetSocket.data.playerId = undefined
+    }
+    io.to(code).emit("room:event", {
+      type: "player-left",
+      playerId,
+    })
+  },
 })
 
 const youtube = new YouTubeService({
