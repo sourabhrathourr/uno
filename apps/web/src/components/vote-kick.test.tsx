@@ -284,7 +284,7 @@ describe("vote-kick UI components", () => {
     expect(onTryRejoin).toHaveBeenCalledTimes(1)
   })
 
-  it("switches RoomPage to the Removed from room notice when room:evicted arrives", async () => {
+  async function renderAndEvictRoomPage() {
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -330,11 +330,51 @@ describe("vote-kick UI components", () => {
         })
       }
     })
+  }
+
+  it("switches RoomPage to the Removed from room notice when room:evicted arrives", async () => {
+    await renderAndEvictRoomPage()
 
     expect(container.textContent).toContain("Removed from room")
     expect(container.textContent).toContain(
       "You were removed from this room for this match."
     )
     expect(localStorage.getItem("uno-no-mercy:active-room-code")).toBe("")
+  })
+
+  it("keeps RoomPage on Removed from room when Try rejoining returns full-kicked-player", async () => {
+    await renderAndEvictRoomPage()
+
+    fixture.joinError = {
+      code: "full-kicked-player",
+      message: "Still blocked until the match ends.",
+    }
+    const rejoinBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent.includes("Try rejoining")
+    )
+    expect(rejoinBtn).toBeTruthy()
+    await act(() => rejoinBtn!.click())
+
+    expect(container.textContent).toContain("Removed from room")
+    expect(container.textContent).toContain(
+      "Still blocked until the match ends."
+    )
+  })
+
+  it("exits Removed from room and shows non-eviction rejoin errors on InviteJoinScreen", async () => {
+    await renderAndEvictRoomPage()
+
+    fixture.joinError = {
+      code: "room-full",
+      message: "Room is full.",
+    }
+    const rejoinBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent.includes("Try rejoining")
+    )
+    expect(rejoinBtn).toBeTruthy()
+    await act(() => rejoinBtn!.click())
+
+    expect(container.textContent).not.toContain("Removed from room")
+    expect(container.textContent).toContain("Room is full.")
   })
 })

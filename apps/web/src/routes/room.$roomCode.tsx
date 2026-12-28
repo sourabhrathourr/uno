@@ -293,9 +293,11 @@ function RoomPage() {
   function applyJoinFailure(nextError: GameError) {
     if (nextError.code === "full-kicked-player") {
       clearJoinedRoom()
+      setError(null)
       setEvictedNotice(nextError.message)
       return
     }
+    setEvictedNotice(null)
     if (nextError.code === "room-not-found") clearJoinedRoom()
     setError(nextError.message)
     setErrorNonce((current) => current + 1)
