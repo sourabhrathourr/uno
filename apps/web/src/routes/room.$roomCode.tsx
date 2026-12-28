@@ -7853,7 +7853,9 @@ function InviteJoinScreen({
   const waitingCopy = loadingPreview
     ? "Checking the room..."
     : waitingCount === 0
-      ? "The room is open, but the seats are still loading."
+      ? room
+        ? "Nobody's here yet. Join first and you're the host."
+        : "The room is open, but the seats are still loading."
       : waitingCount === 1
         ? `${room?.players[0]?.name ?? "Someone"} has a seat ready for you.`
         : `${waitingCount} players are already seated.`

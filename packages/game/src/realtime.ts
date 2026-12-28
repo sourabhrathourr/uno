@@ -93,6 +93,14 @@ export type CreateRoomResponse = {
   player: Player
 }
 
+/**
+ * A room opened on someone else's behalf, such as by a chat assistant sharing
+ * a link. It starts empty, and the first player to join becomes the host.
+ */
+export type CreateInviteRoomResponse = {
+  room: RoomSnapshot
+}
+
 export type JoinRoomInput = {
   code: string
   playerName: string

@@ -569,3 +569,29 @@ it("round-trips public replies, reactions, mentions and typing through the real 
   await b.send({ action: "quit" })
   await other.send({ action: "quit" })
 }, 30_000)
+
+it("lets the first player to open an invite link host the match", async () => {
+  const response = await fetch(`${serverUrl}/rooms/invite`, { method: "POST" })
+  expect(response.status).toBe(201)
+  const { data } = (await response.json()) as { data: { room: RoomSnapshot } }
+  const { code } = data.room
+  expect(data.room.players).toEqual([])
+
+  const first = cli(["--room", code, "--name", "First"])
+  const firstRoom = (await first.send({ action: "status" })).data.room
+  const firstId = firstRoom.players[0].id
+  expect(firstRoom.hostPlayerId).toBe(firstId)
+
+  const second = cli(["--room", code, "--name", "Second"])
+  const secondRoom = (await second.send({ action: "status" })).data.room
+  expect(secondRoom.hostPlayerId).toBe(firstId)
+  expect(secondRoom.players).toHaveLength(2)
+
+  expect((await second.send({ action: "ready", ready: true })).ok).toBe(true)
+  expect((await second.send({ action: "start" })).ok).toBe(false)
+  expect((await first.send({ action: "start" })).ok).toBe(true)
+  const live = (await (await fetch(`${serverUrl}/rooms/${code}`)).json()) as {
+    data: RoomSnapshot
+  }
+  expect(live.data.status).toBe("playing")
+}, 20_000)
