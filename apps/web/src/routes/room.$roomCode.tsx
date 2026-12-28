@@ -53,13 +53,13 @@ import type {
   Player,
   PlayerGameSnapshot,
   PlayerSocialSnapshot,
+  RoomEvictedEvent,
   RoomSnapshot,
   SendAvatarEmojiReactionInput,
   SendChatMessageInput,
   SetSeatOrderInput,
   StageCardsInput,
   VoteKickChoice,
-  VoteKickPoll,
 } from "@workspace/game"
 import type {
   CSSProperties,
@@ -71,6 +71,7 @@ import type { Options as ConfettiOptions } from "canvas-confetti"
 import type { GameSocket } from "@/lib/realtime"
 import type { RoomVoiceController } from "@/lib/use-room-voice"
 import type { ChatTray } from "@/components/use-channel-chat"
+import type { VoteKickTarget } from "@/components/vote-kick"
 import { PartyExperience } from "@/components/party-experience"
 import { GifPicker } from "@/components/gif-picker"
 import { HowToPlayGuide } from "@/components/how-to-play-dialog"
@@ -127,6 +128,13 @@ import {
   ToolbarDivider,
   ToolbarGroup,
 } from "@/components/toolbar"
+import {
+  EvictedFromRoomScreen,
+  VoteKickPollBubble,
+  VoteKickTargetTray,
+  canPlayerStartVoteKick,
+  voteKickTargetsForRoom,
+} from "@/components/vote-kick"
 
 type ResponsiveCardSize = "sm" | "md"
 type DeckDrawFlightState = {
@@ -134,10 +142,6 @@ type DeckDrawFlightState = {
   eventId: string
   targetPlayerId: string
   cardCount: number
-}
-type VoteKickTarget = {
-  player: Player
-  cooldownExpiresAt: string | null
 }
 
 export const Route = createFileRoute("/room/$roomCode")({
@@ -162,6 +166,7 @@ function RoomPage() {
   const [loadingPreview, setLoadingPreview] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [errorNonce, setErrorNonce] = useState(0)
+  const [evictedNotice, setEvictedNotice] = useState<string | null>(null)
   const [socket, setSocket] = useState<GameSocket | null>(null)
   const [joinedSocketId, setJoinedSocketId] = useState<string | null>(null)
   const [playerGame, setPlayerGame] = useState<PlayerGameSnapshot | null>(null)
@@ -261,6 +266,7 @@ function RoomPage() {
     setGameActionPending(false)
     setGameActionBlocked(false)
     setJoinedSocketId(socketId ?? null)
+    setEvictedNotice(null)
     saveActiveRoomCode(result.room.code)
     applyPlayer(result.player)
     applyRoomSnapshot(result.room)
@@ -285,6 +291,11 @@ function RoomPage() {
   }
 
   function applyJoinFailure(nextError: GameError) {
+    if (nextError.code === "full-kicked-player") {
+      clearJoinedRoom()
+      setEvictedNotice(nextError.message)
+      return
+    }
     if (nextError.code === "room-not-found") clearJoinedRoom()
     setError(nextError.message)
     setErrorNonce((current) => current + 1)
@@ -369,6 +380,12 @@ function RoomPage() {
       applyCommandError(nextError)
     }
 
+    function handleEvicted(event: RoomEvictedEvent) {
+      if (event.roomCode !== normalizedRoomCode) return
+      clearJoinedRoom()
+      setEvictedNotice(event.message)
+    }
+
     function handleConnect() {
       setConnected(true)
       restoreSocketSeat(activeSocket)
@@ -383,6 +400,7 @@ function RoomPage() {
     activeSocket.on("room:snapshot", handleSnapshot)
     activeSocket.on("game:playerState", handlePlayerState)
     activeSocket.on("room:playerSocial", handlePlayerSocial)
+    activeSocket.on("room:evicted", handleEvicted)
     activeSocket.on("room:error", handleError)
     activeSocket.on("connect", handleConnect)
     activeSocket.on("disconnect", handleDisconnect)
@@ -394,6 +412,7 @@ function RoomPage() {
       activeSocket.off("room:snapshot", handleSnapshot)
       activeSocket.off("game:playerState", handlePlayerState)
       activeSocket.off("room:playerSocial", handlePlayerSocial)
+      activeSocket.off("room:evicted", handleEvicted)
       activeSocket.off("room:error", handleError)
       activeSocket.off("connect", handleConnect)
       activeSocket.off("disconnect", handleDisconnect)
@@ -1012,6 +1031,27 @@ function RoomPage() {
       />
     </>
   )
+
+  if (!player && evictedNotice) {
+    return (
+      <>
+        {audioOutputs}
+        <EvictedFromRoomScreen
+          roomCode={normalizedRoomCode}
+          message={evictedNotice}
+          rejoining={joining}
+          onTryRejoin={() => {
+            const candidateName = (playerName || getSavedPlayerName()).trim()
+            if (!candidateName) {
+              setEvictedNotice(null)
+              return
+            }
+            joinRoom(candidateName)
+          }}
+        />
+      </>
+    )
+  }
 
   if (!player) {
     return (
@@ -5063,7 +5103,8 @@ function ChatComposer({
       ) : tray === "voteKick" ? (
         <VoteKickTargetTray
           targets={voteKickTargets}
-          roomCode={roomCode}
+          avatarUrls={avatarUrls}
+          fallbackAvatarUrl={PLAYER_AVATARS[0]}
           onSelect={(targetPlayerId) => {
             onStartVoteKick?.(targetPlayerId)
             onTrayChange(null)
@@ -5383,80 +5424,6 @@ function ChatQuickTray({
   return <GifPicker comfortable={comfortable} onSelect={onSend} />
 }
 
-function VoteKickTargetTray({
-  targets,
-  roomCode,
-  onSelect,
-}: {
-  targets: Array<VoteKickTarget>
-  roomCode: string
-  onSelect: (targetPlayerId: string) => void
-}) {
-  const now = useSecondTick(
-    targets.some((target) => Boolean(target.cooldownExpiresAt))
-  )
-  const avatarUrls = avatarsByPlayerId(
-    roomCode,
-    targets.map((target) => target.player)
-  )
-
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-start gap-2 px-0.5">
-        <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md border border-white/10 bg-white/[0.06] text-white/70">
-          <SportShoe className="size-3" strokeWidth={1.9} />
-        </span>
-        <div className="min-w-0">
-          <p className="text-xs font-semibold text-white/84">Kick from room</p>
-          <p className="mt-0.5 text-[11px] leading-snug text-white/45">
-            Soft-kick someone out of this room. The table votes yes or no.
-          </p>
-        </div>
-      </div>
-
-      {targets.length === 0 ? (
-        <div className="rounded-lg border border-white/8 bg-white/[0.035] px-3 py-4 text-center text-xs text-white/48">
-          No kick targets available.
-        </div>
-      ) : (
-        <div className="uno-scrollbar flex max-h-36 flex-col gap-1 overflow-y-auto pr-1">
-          {targets.map((target) => {
-            const cooldownMs = target.cooldownExpiresAt
-              ? Date.parse(target.cooldownExpiresAt) - now
-              : 0
-            const cooldownSeconds = Math.max(0, Math.ceil(cooldownMs / 1000))
-            const disabled = cooldownSeconds > 0
-            return (
-              <button
-                key={target.player.id}
-                type="button"
-                disabled={disabled}
-                onClick={() => onSelect(target.player.id)}
-                className="flex min-h-10 items-center gap-2.5 rounded-lg border border-white/10 bg-white/[0.055] px-2 py-1.5 text-left transition-[background-color,border-color,color,scale] duration-200 ease-[cubic-bezier(0.2,0,0,1)] hover:border-white/18 hover:bg-white/[0.085] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55"
-              >
-                <img
-                  src={avatarUrls.get(target.player.id) ?? PLAYER_AVATARS[0]}
-                  alt=""
-                  className="size-7 shrink-0 rounded-full border border-white/12 object-cover"
-                  draggable={false}
-                />
-                <span className="min-w-0 flex-1 truncate text-sm font-medium text-white/82">
-                  {target.player.name}
-                </span>
-                {disabled && (
-                  <span className="shrink-0 rounded-full border border-red-200/20 bg-red-400/12 px-2 py-0.5 text-[10px] font-semibold text-red-100 tabular-nums">
-                    {cooldownSeconds}s
-                  </span>
-                )}
-              </button>
-            )
-          })}
-        </div>
-      )}
-    </div>
-  )
-}
-
 function ChatToolButton({
   active,
   disabled = false,
@@ -5567,6 +5534,7 @@ function ChatMessageBubble({
   }
 
   if (message.kind === "vote-kick" && message.voteKick) {
+    const avatarUrls = avatarsByPlayerId(roomCode, players)
     return (
       <div
         className={
@@ -5579,7 +5547,8 @@ function ChatMessageBubble({
           <VoteKickPollBubble
             poll={message.voteKick}
             players={players}
-            roomCode={roomCode}
+            avatarUrls={avatarUrls}
+            fallbackAvatarUrl={PLAYER_AVATARS[0]}
             selfPlayerId={selfPlayerId}
             onVote={onVoteKick}
           />
@@ -5841,182 +5810,6 @@ function tokenizeChatMentions(
   return segments
 }
 
-function VoteKickPollBubble({
-  poll,
-  players,
-  roomCode,
-  selfPlayerId,
-  onVote,
-}: {
-  poll: VoteKickPoll
-  players: Array<Player>
-  roomCode: string
-  selfPlayerId: string
-  onVote?: (voteKickId: string, choice: VoteKickChoice) => void
-}) {
-  const now = useSecondTick(poll.status === "open")
-  const remainingSeconds = Math.max(
-    0,
-    Math.ceil((Date.parse(poll.closesAt) - now) / 1000)
-  )
-  const selectedChoice =
-    poll.votes.find((vote) => vote.playerId === selfPlayerId)?.choice ?? null
-  const canVote =
-    poll.status === "open" &&
-    remainingSeconds > 0 &&
-    poll.eligibleVoterIds.includes(selfPlayerId)
-  const avatarUrls = avatarsByPlayerId(roomCode, players)
-
-  return (
-    <div className="overflow-hidden rounded-2xl rounded-bl-md bg-white/[0.1] px-3 py-2.5 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.14),0_10px_24px_rgba(0,0,0,0.28)]">
-      <div className="flex items-start justify-between gap-2.5">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-white/92">
-            Kick {poll.targetPlayerName}?
-          </p>
-          <p className="mt-0.5 text-[11px] font-medium text-white/48">
-            {poll.status === "open"
-              ? `${remainingSeconds}s left`
-              : poll.result === "kicked"
-                ? "Kicked"
-                : "Not kicked"}
-          </p>
-        </div>
-        <span
-          className={
-            "shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase " +
-            (poll.status === "passed"
-              ? "border-red-200/25 bg-red-400/14 text-red-100"
-              : poll.status === "failed"
-                ? "border-white/12 bg-white/[0.05] text-white/55"
-                : "border-white/16 bg-white/[0.06] text-white/68")
-          }
-        >
-          {poll.status === "open" ? "Open" : poll.result}
-        </span>
-      </div>
-
-      <div className="mt-2.5 space-y-1.5">
-        <VoteKickOptionRow
-          label="Yes"
-          choice="yes"
-          poll={poll}
-          selected={selectedChoice === "yes"}
-          disabled={!canVote}
-          players={players}
-          avatarUrls={avatarUrls}
-          onVote={onVote}
-        />
-        <VoteKickOptionRow
-          label="No"
-          choice="no"
-          poll={poll}
-          selected={selectedChoice === "no"}
-          disabled={!canVote}
-          players={players}
-          avatarUrls={avatarUrls}
-          onVote={onVote}
-        />
-      </div>
-    </div>
-  )
-}
-
-function VoteKickOptionRow({
-  label,
-  choice,
-  poll,
-  selected,
-  disabled,
-  players,
-  avatarUrls,
-  onVote,
-}: {
-  label: string
-  choice: VoteKickChoice
-  poll: VoteKickPoll
-  selected: boolean
-  disabled: boolean
-  players: Array<Player>
-  avatarUrls: Map<string, string>
-  onVote?: (voteKickId: string, choice: VoteKickChoice) => void
-}) {
-  const votes = poll.votes.filter((vote) => vote.choice === choice)
-  const count = choice === "yes" ? poll.yesCount : poll.noCount
-  const progress =
-    poll.eligibleVoterIds.length > 0
-      ? Math.min(100, (count / poll.eligibleVoterIds.length) * 100)
-      : 0
-  const visibleVotes = votes.slice(0, 6)
-  const overflowCount = Math.max(0, votes.length - visibleVotes.length)
-
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={() => onVote?.(poll.id, choice)}
-      className="group w-full rounded-lg px-0.5 py-1 text-left transition-[background-color] duration-200 ease-[cubic-bezier(0.2,0,0,1)] outline-none group-enabled:hover:bg-white/[0.04] disabled:cursor-default"
-    >
-      <div className="flex items-start gap-2">
-        <span
-          className={
-            "mt-0.5 grid size-[1.125rem] shrink-0 place-items-center rounded-full border transition-[border-color,background-color,color] duration-200 " +
-            (selected
-              ? "border-white bg-white text-neutral-950"
-              : "border-white/28 text-transparent group-enabled:group-hover:border-white/48")
-          }
-        >
-          {selected && <Check className="size-2.5" strokeWidth={3.25} />}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-white/84">
-              {label}
-            </span>
-            <span className="text-[13px] font-semibold text-white/72 tabular-nums">
-              {count}
-            </span>
-          </div>
-          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/14">
-            <div
-              className={
-                "h-full rounded-full transition-[width] duration-300 " +
-                (choice === "yes" ? "bg-white/72" : "bg-white/42")
-              }
-              style={{ width: `${progress}%` }}
-            />
-          </div>
-          {votes.length > 0 && (
-            <div className="mt-1.5 flex items-center gap-1">
-              <div className="flex -space-x-1">
-                {visibleVotes.map((vote) => {
-                  const voter = players.find(
-                    (candidate) => candidate.id === vote.playerId
-                  )
-                  return (
-                    <img
-                      key={vote.playerId}
-                      src={avatarUrls.get(vote.playerId) ?? PLAYER_AVATARS[0]}
-                      alt={voter ? `${voter.name} avatar` : "Voter avatar"}
-                      className="size-4 rounded-full border border-white/20 object-cover"
-                      draggable={false}
-                    />
-                  )
-                })}
-              </div>
-              {overflowCount > 0 && (
-                <span className="text-[10px] font-medium text-white/52">
-                  +{overflowCount}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-    </button>
-  )
-}
-
 function ChatMessageMeta({
   message,
   isSelf,
@@ -6046,20 +5839,6 @@ function formatChatTime(value: string) {
     .getMinutes()
     .toString()
     .padStart(2, "0")}`
-}
-
-function useSecondTick(active: boolean) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!active) {
-      setNow(Date.now())
-      return
-    }
-
-    const intervalId = window.setInterval(() => setNow(Date.now()), 250)
-    return () => window.clearInterval(intervalId)
-  }, [active])
-  return now
 }
 
 function FirstPlaceCelebration({ playerName }: { playerName: string }) {
@@ -6761,57 +6540,6 @@ function orderPlayersAroundSelf(players: Array<Player>, selfPlayerId: string) {
   )
   if (selfIndex < 0) return players
   return [...players.slice(selfIndex), ...players.slice(0, selfIndex)]
-}
-
-function canPlayerStartVoteKick(
-  room: RoomSnapshot | null,
-  playerId: string
-): boolean {
-  if (!room || room.voteKick.activeVoteKickId) return false
-  if (room.status !== "lobby" && room.status !== "playing") return false
-  if (room.status === "lobby") {
-    return !room.voteKick.lobbyVoteKickedPlayerIds.includes(playerId)
-  }
-  const state = room.game?.players.find(
-    (candidate) => candidate.playerId === playerId
-  )
-  return Boolean(state && !state.voteKicked)
-}
-
-function voteKickTargetsForRoom(
-  room: RoomSnapshot | null,
-  selfPlayerId: string
-): Array<VoteKickTarget> {
-  if (!room) return []
-  const cooldownsByTarget = new Map(
-    room.voteKick.cooldowns.map((cooldown) => [
-      cooldown.targetPlayerId,
-      cooldown.expiresAt,
-    ])
-  )
-
-  return room.players
-    .filter((player) => {
-      if (player.id === selfPlayerId) return false
-      if (room.status === "lobby") {
-        return !room.voteKick.lobbyVoteKickedPlayerIds.includes(player.id)
-      }
-      if (room.status !== "playing") return false
-      const state = room.game?.players.find(
-        (candidate) => candidate.playerId === player.id
-      )
-      return Boolean(
-        state &&
-        !state.eliminated &&
-        !state.voteKicked &&
-        !state.waiting &&
-        !state.winnerPlacement
-      )
-    })
-    .map((player) => ({
-      player,
-      cooldownExpiresAt: cooldownsByTarget.get(player.id) ?? null,
-    }))
 }
 
 function tableSeatPosition(index: number, total: number, compact: boolean) {
