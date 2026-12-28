@@ -242,6 +242,11 @@ const httpServer = createServer(async (req, res) => {
     return
   }
 
+  if (req.method === "POST" && url.pathname === "/rooms/invite") {
+    sendJson(req, res, 201, rooms.createInviteRoom())
+    return
+  }
+
   if (req.method === "POST" && url.pathname === "/rooms") {
     const body = await readJson<CreateRoomRequest>(req)
     if (!body.ok) {

@@ -131,6 +131,7 @@ export {
 export type {
   ClientToServerEvents,
   CommandResult,
+  CreateInviteRoomResponse,
   CreateRoomRequest,
   CreateRoomResponse,
   CastVoteKickInput,

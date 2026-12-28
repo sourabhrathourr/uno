@@ -57,6 +57,84 @@ describe("RoomManager room expiry", () => {
   })
 })
 
+describe("RoomManager invite rooms", () => {
+  function openInvite(manager: RoomManager) {
+    const created = manager.createInviteRoom()
+    if (!created.ok) throw new Error(created.error.message)
+    return created.data.room
+  }
+
+  function join(manager: RoomManager, code: string, name: string) {
+    const joined = manager.joinRoom({
+      code,
+      playerName: name,
+      sessionId: `session-${name}`,
+    })
+    if (!joined.ok) throw new Error(joined.error.message)
+    return joined.data
+  }
+
+  it("opens an empty lobby with no host", () => {
+    const manager = new RoomManager()
+    const room = openInvite(manager)
+
+    expect(room).toMatchObject({
+      status: "lobby",
+      hostPlayerId: null,
+      players: [],
+    })
+    expect(manager.getRoom(room.code).ok).toBe(true)
+  })
+
+  it("makes the first player to join the host and keeps them the host", () => {
+    const manager = new RoomManager()
+    const { code } = openInvite(manager)
+
+    const first = join(manager, code, "first")
+    expect(first.room.hostPlayerId).toBe(first.player.id)
+    expect(first.player.seat).toBe(1)
+
+    const second = join(manager, code, "second")
+    expect(second.room.hostPlayerId).toBe(first.player.id)
+
+    // Reloading the link restores the same seat instead of taking a new one.
+    const again = join(manager, code, "first")
+    expect(again.isNewPlayer).toBe(false)
+    expect(again.room.hostPlayerId).toBe(first.player.id)
+    expect(again.room.players).toHaveLength(2)
+  })
+
+  it("lets only the first player start the match", () => {
+    const manager = new RoomManager()
+    const { code } = openInvite(manager)
+    const first = join(manager, code, "first")
+    const second = join(manager, code, "second")
+    manager.setReady(code, second.player.id, true)
+
+    expect(manager.startRoom(code, second.player.id)).toMatchObject({
+      ok: false,
+      error: { code: "host-only" },
+    })
+    expect(manager.startRoom(code, first.player.id)).toMatchObject({
+      ok: true,
+      data: { status: "playing" },
+    })
+  })
+
+  it("does not change who hosts a normally created room", () => {
+    const manager = new RoomManager()
+    const created = manager.createRoom({
+      playerName: "Host",
+      sessionId: "session-host",
+    })
+    if (!created.ok) throw new Error(created.error.message)
+    const { room, player } = created.data
+
+    expect(room.hostPlayerId).toBe(player.id)
+    expect(join(manager, room.code, "guest").room.hostPlayerId).toBe(player.id)
+  })
+})
+
 describe("RoomManager support squads", () => {
   beforeEach(() => {
     vi.useFakeTimers()
