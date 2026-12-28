@@ -18,6 +18,17 @@ export async function fixture() {
     onRoomUpdated: (code, room) => publish(code, room),
     onChatTypingUpdated: (code, players) =>
       io.to(code).emit("room:chatTyping", players),
+    onPlayerEvicted: ({ code, playerId, socketIds, reason, message }) => {
+      for (const socketId of socketIds) {
+        const targetSocket = io.sockets.sockets.get(socketId)
+        if (!targetSocket) continue
+        targetSocket.emit("room:evicted", { roomCode: code, reason, message })
+        targetSocket.leave(code)
+        targetSocket.data.roomCode = undefined
+        targetSocket.data.playerId = undefined
+      }
+      io.to(code).emit("room:event", { type: "player-left", playerId })
+    },
   })
   const http = createServer(async (req, res) => {
     const chunks: Buffer[] = []
@@ -290,6 +301,19 @@ export async function fixture() {
       ).rooms.get(code)!
       room.version++
       publish(code)
+    },
+    resolveVoteKick(code: string, voteKickId: string) {
+      const resolved = (
+        manager as unknown as {
+          resolveVoteKick(
+            roomCode: string,
+            id: string
+          ): CommandResult<RoomSnapshot>
+        }
+      ).resolveVoteKick(code, voteKickId)
+      if (!resolved.ok) throw new Error(resolved.error.message)
+      publish(code, resolved.data)
+      return resolved.data
     },
     async close() {
       clients.forEach((client) => client.close())

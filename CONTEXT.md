@@ -37,12 +37,16 @@ The supported player's removal of one supporter from their support squad, immedi
 _Avoid_: Ban, leave squad
 
 **Vote-Kick**:
-A public vote that seated participants use to make another player inactive for the current match, or for the upcoming match when started from the lobby.
-_Avoid_: Ban, hard kick, remove from room
+A public vote that seated participants use to make an active player inactive for the current match, or for the upcoming match when started from the lobby (soft kick). Vote-kicking an already Vote-Kicked Player starts a **Full Vote-Kick**.
+_Avoid_: Ban, host kick
 
 **Vote-Kicked Player**:
-A seated player made inactive by a passed Vote-Kick. A Vote-Kicked Player remains socially present, cannot participate in gameplay or Vote-Kicks until the Vote-Kick effect clears, and is visually marked as vote-kicked.
-_Avoid_: Banned player, removed player, spectator
+A seated player made inactive by a passed Vote-Kick. A Vote-Kicked Player remains socially present, cannot participate in gameplay or Vote-Kicks until the Vote-Kick effect clears, is visually marked as vote-kicked, and remains targetable for a Full Vote-Kick.
+_Avoid_: Banned player, spectator
+
+**Full Vote-Kick**:
+A second-stage public vote targeting an already Vote-Kicked Player that removes them completely from the room and table UI, disconnects their room session, and blocks their session from rejoining until the current (or upcoming) match finishes.
+_Avoid_: Permanent ban, soft kick
 
 **Support View**:
 The read-only perspective unlocked after a support link is confirmed, from which a supporter sees their supported player's full hand and live decision state. Information learned in this view may be discussed through the room's social channels.

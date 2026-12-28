@@ -4,6 +4,7 @@ import type {
   PlayColor,
   Player,
   PlayerGameSnapshot,
+  RoomEvictedEvent,
   RoomSnapshot,
 } from '@workspace/game';
 import {
@@ -360,11 +361,20 @@ export default function RoomScreen() {
       setError(nextError.message);
     }
 
+    function handleEvicted(event: RoomEvictedEvent) {
+      if (event.roomCode !== roomCode) return;
+      setPlayer(null);
+      setRoom(null);
+      setPlayerGame(null);
+      setError(event.message);
+    }
+
     activeSocket.on('connect', handleConnect);
     activeSocket.on('disconnect', handleDisconnect);
     activeSocket.on('room:snapshot', handleSnapshot);
     activeSocket.on('game:playerState', handlePlayerState);
     activeSocket.on('room:error', handleError);
+    activeSocket.on('room:evicted', handleEvicted);
     if (!activeSocket.connected) activeSocket.connect();
 
     return () => {
@@ -373,6 +383,7 @@ export default function RoomScreen() {
       activeSocket.off('room:snapshot', handleSnapshot);
       activeSocket.off('game:playerState', handlePlayerState);
       activeSocket.off('room:error', handleError);
+      activeSocket.off('room:evicted', handleEvicted);
     };
   }, [joinRoom, playerName, roomCode, sessionReady]);
 

@@ -205,3 +205,60 @@ it("requires resync after an unknown vote acknowledgement and avoids duplicate r
     f.received.filter((event) => event === "room:castVoteKick")
   ).toHaveLength(1)
 })
+
+it("supports vote-read/vote-cast on full-kick polls and clears state when evicted", async () => {
+  const a = f.client(200),
+    b = f.client(200),
+    c = f.client(200)
+  await a.execute({ action: "create", name: "Initiator" })
+  const code = a.status().room!.code
+  await b.execute({ action: "join", code, name: "Voter" })
+  await c.execute({ action: "join", code, name: "Target" })
+  const targetId = c.status().playerId!
+
+  // Stage 1: soft-kick Target in lobby
+  const soft = f.manager.startVoteKick(code, a.status().playerId!, targetId)
+  if (!soft.ok) throw new Error(soft.error.message)
+  const softId = soft.data.voteKick.activeVoteKickId!
+  f.publish(code, soft.data)
+  await expect.poll(() => b.status().pending.voteKick?.actionable).toBe(true)
+  await b.execute({ action: "vote-cast", voteKickId: softId, choice: "yes" })
+  f.resolveVoteKick(code, softId)
+  await expect
+    .poll(() => b.status().room?.voteKick.lobbyVoteKickedPlayerIds)
+    .toEqual([targetId])
+
+  // Stage 2: full-kick Target in lobby
+  const full = f.manager.startVoteKick(code, a.status().playerId!, targetId)
+  if (!full.ok) throw new Error(full.error.message)
+  const fullId = full.data.voteKick.activeVoteKickId!
+  f.publish(code, full.data)
+  await expect.poll(() => b.status().pending.voteKick?.actionable).toBe(true)
+  await expect(b.execute({ action: "vote-read" })).resolves.toMatchObject({
+    poll: { id: fullId, kind: "full", targetPlayerName: "Target" },
+    actionable: true,
+  })
+  await b.execute({ action: "vote-cast", voteKickId: fullId, choice: "yes" })
+
+  const notices: unknown[] = []
+  c.on("notice", (notice) => notices.push(notice))
+  f.resolveVoteKick(code, fullId)
+
+  await expect.poll(() => c.status().room).toBeNull()
+  expect(c.status().playerId).toBeNull()
+  expect(notices).toContainEqual(
+    expect.objectContaining({
+      type: "evicted",
+      event: expect.objectContaining({
+        roomCode: code,
+        reason: "full-kicked",
+      }),
+    })
+  )
+  await expect(
+    b.execute({ action: "vote-read", voteKickId: fullId })
+  ).resolves.toMatchObject({
+    open: false,
+    poll: { kind: "full", status: "passed", result: "full-kicked" },
+  })
+})

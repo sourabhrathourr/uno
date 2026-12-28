@@ -161,6 +161,18 @@ export class UnoClient extends EventEmitter {
     this.socket.on("room:error", (error) =>
       this.emit("notice", { type: "server-error", error })
     )
+    this.socket.on("room:evicted", (event) => {
+      if (this.target?.code && event.roomCode !== this.target.code) return
+      this.joinedSocketId = null
+      this.target = null
+      this.room = null
+      this.roomClock = null
+      this.player = null
+      this.self = null
+      this.squad.reset()
+      this.emit("notice", { type: "evicted", event })
+      this.changed("state")
+    })
   }
 
   private isJoined() {
