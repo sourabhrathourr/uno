@@ -385,6 +385,7 @@ function RoomPage() {
     function handleEvicted(event: RoomEvictedEvent) {
       if (event.roomCode !== normalizedRoomCode) return
       clearJoinedRoom()
+      setError(null)
       setEvictedNotice(event.message)
     }
 
@@ -624,6 +625,7 @@ function RoomPage() {
     seenVoteKickStatusesRef.current.clear()
     voteKickSnapshotInitializedRef.current = false
     setError(null)
+    setEvictedNotice(null)
 
     async function loadPreview() {
       setLoadingPreview(true)

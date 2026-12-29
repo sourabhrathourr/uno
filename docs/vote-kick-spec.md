@@ -8,8 +8,8 @@ Players need a public way to remove a disruptive or inactive participant from ac
 
 - A Vote-Kick appears in Public Chat.
 - Any seated participant who is not currently in Vote-Kicked Player state may initiate a Vote-Kick, including active players, players inactive due to winning or elimination, supporters, and players in the lobby.
-- In the lobby, a Vote-Kick may target any seated player who is not already vote-kicked for the upcoming match.
-- During a match, a Vote-Kick targets an active player who is not already inactive, eliminated, winner-finished, or vote-kicked.
+- In the lobby, a soft Vote-Kick may target any seated player who is not already vote-kicked for the upcoming match (already vote-kicked players are eligible for a Full Vote-Kick).
+- During a match, a soft Vote-Kick targets an active player who is not already inactive, eliminated, winner-finished, or vote-kicked (already vote-kicked players are eligible for a Full Vote-Kick).
 - During a match, a Vote-Kick cannot target a Waiting Player.
 - The target receives a soft kick when the vote passes: they become inactive for the rest of the current match, can no longer participate in gameplay, and may still remain socially present and use other app features.
 - A player made inactive by Vote-Kick enters the Vote-Kicked Player state.
@@ -29,7 +29,7 @@ Players need a public way to remove a disruptive or inactive participant from ac
 - Starting a Vote-Kick records the initiator's vote as Yes immediately. The initiator may still switch to No while the Vote-Kick is open.
 - Votes are public and show voter avatars beside the selected option.
 - Each option row shows up to 6 voter avatars, followed by `+N` for additional voters.
-- After the Vote-Kick resolves, the Public Chat poll remains visible with final Yes and No counts, voter avatars under each option, and a final status of Kicked or Not kicked.
+- After the Vote-Kick resolves, the Public Chat poll remains visible with final Yes and No counts, voter avatars under each option, and a final status of Kicked, Full kicked, or Not kicked.
 - Resolved Vote-Kick polls remain in Public Chat history after the match ends. Their gameplay effect still resets when the next match starts.
 - A resolved lobby Vote-Kick poll remains visible after the match starts so players can see why the target started the match as a Vote-Kicked Player.
 - Voting lasts 25 seconds.
@@ -43,7 +43,7 @@ Players need a public way to remove a disruptive or inactive participant from ac
 - A Vote-Kick passes when more than 50% of eligible voters choose Yes before the vote resolves.
 - During a match, eligible voters are seated participants who are not in Vote-Kicked Player state, excluding the target.
 - In the lobby, eligible voters are seated players who have not already been vote-kicked for the upcoming match, excluding the target.
-- Eligible voters are snapshotted when the Vote-Kick starts. The pass threshold does not change if player connection, room, or match state changes during the 20-second window.
+- Eligible voters are snapshotted when the Vote-Kick starts. The pass threshold does not change if player connection, room, or match state changes during the 25-second window.
 - No votes and non-votes do not kick the target unless Yes crosses the threshold.
 - Only one Vote-Kick may be open in a room at a time.
 - After a Vote-Kick fails, the same target cannot be targeted by another Vote-Kick for 60 seconds.

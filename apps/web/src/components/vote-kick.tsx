@@ -334,7 +334,7 @@ function VoteKickOptionRow({
       aria-pressed={selected}
       disabled={disabled}
       onClick={() => onVote?.(poll.id, choice)}
-      className="group w-full rounded-lg px-0.5 py-1 text-left transition-[background-color] duration-200 ease-[cubic-bezier(0.2,0,0,1)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70 group-enabled:hover:bg-white/[0.04] disabled:cursor-default"
+      className="group w-full rounded-lg px-0.5 py-1 text-left transition-[background-color] duration-200 ease-[cubic-bezier(0.2,0,0,1)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70 enabled:hover:bg-white/[0.04] disabled:cursor-default"
     >
       <div className="flex items-start gap-2">
         <span

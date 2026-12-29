@@ -746,7 +746,7 @@ describe("RoomManager full vote-kick", () => {
 
   it("closes an open full-kick cleanly if the match finishes before the timer expires", () => {
     const evicted: string[] = []
-    const { manager, code, hostId, playerBId, playerCId, playerDId } =
+    const { manager, code, hostId, playerBId, playerCId } =
       startedFourPlayerRoom({
         onPlayerEvicted: (event) => evicted.push(event.playerId),
       })
@@ -794,7 +794,6 @@ describe("RoomManager full vote-kick", () => {
       after.data.chatMessages.find((m) => m.id === fullId)?.voteKick
     ).toMatchObject({ status: "failed", result: "not-kicked" })
     expect(after.data.voteKick.cooldowns).toEqual([])
-    expect(playerDId).toBeTruthy()
   })
 
   it("does not evict or block a player when an overdue party choice finishes the match before full-kick resolves", () => {
@@ -858,6 +857,55 @@ describe("RoomManager full vote-kick", () => {
     expect(
       manager.joinRoom({ code, playerName: "C", sessionId: "session-c" }).ok
     ).toBe(true)
+  })
+
+  it("keeps room.players sorted by ascending seat when a player joins into a seat vacated by full-kick", () => {
+    const { manager, code, hostId, playerBId, playerCId, playerDId } =
+      startedFourPlayerRoom()
+
+    const soft = manager.startVoteKick(code, hostId, playerCId)
+    if (!soft.ok) throw new Error("soft failed")
+    manager.castVoteKick(
+      code,
+      playerBId,
+      soft.data.voteKick.activeVoteKickId!,
+      "yes"
+    )
+    vi.advanceTimersByTime(25_000)
+
+    const full = manager.startVoteKick(code, hostId, playerCId)
+    if (!full.ok) throw new Error("full failed")
+    manager.castVoteKick(
+      code,
+      playerBId,
+      full.data.voteKick.activeVoteKickId!,
+      "yes"
+    )
+    vi.advanceTimersByTime(25_000)
+
+    const afterEvict = manager.getRoom(code)
+    expect(afterEvict.ok).toBe(true)
+    if (!afterEvict.ok) return
+    expect(afterEvict.data.players.map((p) => p.seat)).toEqual([1, 2, 4])
+
+    const joinedE = manager.joinRoom({
+      code,
+      playerName: "E",
+      sessionId: "session-e",
+    })
+    expect(joinedE.ok).toBe(true)
+    if (!joinedE.ok) return
+    expect(joinedE.data.player.seat).toBe(3)
+    expect(joinedE.data.room.players.map((p) => p.seat)).toEqual([1, 2, 3, 4])
+    expect(joinedE.data.room.players.map((p) => p.id)).toEqual([
+      hostId,
+      playerBId,
+      joinedE.data.player.id,
+      playerDId,
+    ])
+    expect(joinedE.data.room.game?.players.map((p) => p.playerId)).toEqual(
+      joinedE.data.room.players.map((p) => p.id)
+    )
   })
 })
 

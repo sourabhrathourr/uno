@@ -22,6 +22,7 @@ const socketHandlers = vi.hoisted(
   () => new Map<string, Set<(...args: Array<unknown>) => void>>()
 )
 const fixture = vi.hoisted(() => ({
+  roomCode: "KICK01",
   join: {} as object,
   joinError: null as { code: string; message: string } | null,
 }))
@@ -29,7 +30,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: object) => ({
     ...options,
-    useParams: () => ({ roomCode: "KICK01" }),
+    useParams: () => ({ roomCode: fixture.roomCode }),
   }),
 }))
 vi.mock("@/lib/realtime", () => {
@@ -173,6 +174,7 @@ describe("vote-kick UI components", () => {
     vi.useFakeTimers()
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
     socketHandlers.clear()
+    fixture.roomCode = "KICK01"
     fixture.joinError = null
     container = document.createElement("div")
     document.body.append(container)
@@ -376,5 +378,65 @@ describe("vote-kick UI components", () => {
 
     expect(container.textContent).not.toContain("Removed from room")
     expect(container.textContent).toContain("Room is full.")
+  })
+
+  it("clears evictedNotice and stale error when navigating to a different roomCode", async () => {
+    await renderAndEvictRoomPage()
+    expect(container.textContent).toContain("Removed from room")
+
+    fixture.roomCode = "NEXT02"
+    const Component = (Route as unknown as { component: () => React.ReactNode })
+      .component
+    await act(() => root.render(<Component />))
+
+    expect(container.textContent).not.toContain("Removed from room")
+    expect(container.textContent).toContain("NEXT02")
+  })
+
+  it("clears stale room error when room:evicted arrives", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    vi.stubGlobal("matchMedia", () => ({
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    }))
+
+    const Component = (Route as unknown as { component: () => React.ReactNode })
+      .component
+    await act(() => root.render(<Component />))
+
+    await act(() => {
+      for (const fn of socketHandlers.get("room:error") ?? []) {
+        fn({ code: "not-ready", message: "Stale pre-eviction error" })
+      }
+    })
+    expect(container.textContent).toContain("Stale pre-eviction error")
+
+    await act(() => {
+      for (const fn of socketHandlers.get("room:evicted") ?? []) {
+        fn({
+          roomCode: "KICK01",
+          reason: "full-kicked",
+          message: "You were removed from this room for this match.",
+        })
+      }
+    })
+    expect(container.textContent).toContain("Removed from room")
+
+    // With no saved player name, Try rejoining clears evictedNotice and returns
+    // directly to InviteJoinScreen without calling joinRoom — the stale error must stay cleared.
+    const rejoinBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent.includes("Try rejoining")
+    )
+    expect(rejoinBtn).toBeTruthy()
+    await act(() => rejoinBtn!.click())
+    expect(container.textContent).not.toContain("Removed from room")
+    expect(container.textContent).not.toContain("Stale pre-eviction error")
   })
 })

@@ -120,6 +120,7 @@ export default function RoomScreen() {
   const [activePlayerId, setActivePlayerId] = useState('');
   const [nextMatchSheetOpen, setNextMatchSheetOpen] = useState(false);
   const hasAutoJoinedRef = useRef(false);
+  const evictedRef = useRef(false);
   const joinAttemptRef = useRef(0);
   const seenInitialGameSnapshotRef = useRef(false);
   const lastEventIdRef = useRef<string | null>(null);
@@ -210,12 +211,14 @@ export default function RoomScreen() {
         if (joinAttemptRef.current !== attemptId) return;
         setJoining(false);
         setError('Could not confirm your seat. Try joining again.');
-        hasAutoJoinedRef.current = false;
+        if (!evictedRef.current) hasAutoJoinedRef.current = false;
       }, 10000);
 
       try {
         await savePlayerName(cleanName);
-        await saveActiveRoomCode(roomCode);
+        if (!evictedRef.current) {
+          await saveActiveRoomCode(roomCode);
+        }
 
         const activeSocket = getGameSocket();
         setSocket(activeSocket);
@@ -233,11 +236,23 @@ export default function RoomScreen() {
             clearTimeout(joinTimeout);
             setJoining(false);
             if (!result.ok) {
+              if (result.error.code === 'full-kicked-player') {
+                evictedRef.current = true;
+                hasAutoJoinedRef.current = true;
+                setPlayer(null);
+                setRoom(null);
+                setPlayerGame(null);
+                setActivePlayerId('');
+                void saveActiveRoomCode('');
+                setError(result.error.message);
+                return;
+              }
               setError(result.error.message);
-              hasAutoJoinedRef.current = false;
+              if (!evictedRef.current) hasAutoJoinedRef.current = false;
               return;
             }
 
+            evictedRef.current = false;
             setPlayer(result.data.player);
             setActivePlayerId(result.data.player.id);
             setRoom(result.data.room);
@@ -249,7 +264,7 @@ export default function RoomScreen() {
         if (joinAttemptRef.current !== attemptId) return;
         clearTimeout(joinTimeout);
         setJoining(false);
-        hasAutoJoinedRef.current = false;
+        if (!evictedRef.current) hasAutoJoinedRef.current = false;
         setError(
           cause instanceof Error
             ? cause.message
@@ -262,6 +277,8 @@ export default function RoomScreen() {
 
   useEffect(() => {
     let cancelled = false;
+    evictedRef.current = false;
+    hasAutoJoinedRef.current = false;
 
     async function hydrate() {
       const [savedName, savedPlayerId] = await Promise.all([
@@ -298,7 +315,8 @@ export default function RoomScreen() {
       !playerName.trim() ||
       player ||
       joining ||
-      hasAutoJoinedRef.current
+      hasAutoJoinedRef.current ||
+      evictedRef.current
     ) {
       return;
     }
@@ -339,7 +357,7 @@ export default function RoomScreen() {
 
     function handleConnect() {
       setConnected(true);
-      if (sessionReady && playerName.trim()) {
+      if (sessionReady && playerName.trim() && !evictedRef.current) {
         void joinRoom(playerName);
       }
     }
@@ -363,9 +381,15 @@ export default function RoomScreen() {
 
     function handleEvicted(event: RoomEvictedEvent) {
       if (event.roomCode !== roomCode) return;
+      evictedRef.current = true;
+      hasAutoJoinedRef.current = true;
+      joinAttemptRef.current += 1;
+      setJoining(false);
       setPlayer(null);
       setRoom(null);
       setPlayerGame(null);
+      setActivePlayerId('');
+      void saveActiveRoomCode('');
       setError(event.message);
     }
 
@@ -393,7 +417,7 @@ export default function RoomScreen() {
 
       const activeSocket = getGameSocket();
       if (!activeSocket.connected) activeSocket.connect();
-      if (sessionReady && playerName.trim()) {
+      if (sessionReady && playerName.trim() && !evictedRef.current) {
         void joinRoom(playerName);
       }
     });

@@ -345,6 +345,7 @@ export class RoomManager {
     })
 
     room.players.push(player)
+    room.players.sort((a, b) => a.seat - b.seat)
     room.sessionToPlayerId.set(sessionId, player.id)
     if (room.status === "playing" && room.gameState) {
       const waiting = addWaitingPlayer(

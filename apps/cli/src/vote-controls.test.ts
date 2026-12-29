@@ -240,12 +240,40 @@ it("supports vote-read/vote-cast on full-kick polls and clears state when evicte
   })
   await b.execute({ action: "vote-cast", voteKickId: fullId, choice: "yes" })
 
+  // Populate typing, mentions, and uncertainAction before eviction to confirm full reset.
+  await a.execute({
+    action: "chat-send",
+    body: "bye @Target",
+    mentionPlayerIds: [targetId],
+  })
+  await expect
+    .poll(() => c.status().chat.pendingMentionIds.length)
+    .toBe(1)
+  await a.execute({ action: "chat-typing", typing: true })
+  await expect.poll(() => c.status().chat.typing.length).toBe(1)
+  f.controls.dropAckFor = "room:sendChatMessage"
+  await expect(
+    c.execute({ action: "chat-send", body: "unconfirmed" })
+  ).rejects.toMatchObject({ code: "outcome-unknown" })
+  f.controls.dropAckFor = ""
+  expect(c.status().needsResync).toBe(true)
+  expect(c.status().uncertainAction).toBe("chat-send")
+
   const notices: unknown[] = []
   c.on("notice", (notice) => notices.push(notice))
   f.resolveVoteKick(code, fullId)
 
   await expect.poll(() => c.status().room).toBeNull()
-  expect(c.status().playerId).toBeNull()
+  expect(c.status()).toMatchObject({
+    playerId: null,
+    joined: false,
+    needsResync: false,
+    uncertainAction: null,
+    chat: {
+      pendingMentionIds: [],
+      typing: [],
+    },
+  })
   expect(notices).toContainEqual(
     expect.objectContaining({
       type: "evicted",
@@ -261,4 +289,25 @@ it("supports vote-read/vote-cast on full-kick polls and clears state when evicte
     open: false,
     poll: { kind: "full", status: "passed", result: "full-kicked" },
   })
+
+  // Confirm the evicted client can cleanly join another room and act without resync
+  // and without replaying historical chat notices from the new room.
+  const d = f.client(200)
+  await d.execute({ action: "create", name: "OtherHost" })
+  const otherCode = d.status().room!.code
+  await d.execute({ action: "chat-send", body: "pre-existing history" })
+  notices.length = 0
+  await c.execute({ action: "join", code: otherCode, name: "Target" })
+  await expect(
+    c.execute({ action: "ready", ready: true })
+  ).resolves.toBeDefined()
+  expect(
+    notices.filter(
+      (notice) =>
+        typeof notice === "object" &&
+        notice !== null &&
+        "type" in notice &&
+        notice.type === "chat-message"
+    )
+  ).toEqual([])
 })
