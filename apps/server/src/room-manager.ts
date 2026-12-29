@@ -55,6 +55,7 @@ import {
   type CatchUnoInput,
   type ChatMessage,
   type CommandResult,
+  type CreateInviteRoomResponse,
   type CreateRoomRequest,
   type CreateRoomResponse,
   type GameState,
@@ -171,57 +172,28 @@ export class RoomManager {
       return fail("invalid-session", "Missing player session.")
     }
 
-    const code = this.createUniqueCode()
     const now = new Date().toISOString()
-    const houseRules = mergeHouseRules(input.houseRules)
     const host = createPlayer({
       name: playerName,
       seat: 1,
       connected: false,
       now,
     })
-
-    const room: ManagedRoom = {
-      code,
-      status: "lobby",
-      hostPlayerId: host.id,
-      crownPlayerId: null,
-      nextMatchDirection: 1,
-      players: [host],
-      chatMessages: [],
-      voteKick: {
-        activeVoteKickId: null,
-        lobbyVoteKickedPlayerIds: [],
-        cooldowns: [],
-      },
-      houseRules,
-      game: null,
-      gameState: null,
-      chatTyping: new Map(),
-      lastReactionAt: new Map(),
-      lastTypingAt: new Map(),
-      matchStartedAt: null,
-      matchFinishedAt: null,
-      version: 1,
-      createdAt: now,
-      updatedAt: now,
-      sessionToPlayerId: new Map([[sessionId, host.id]]),
-      connectionIdsByPlayerId: new Map(),
-      lastChatAtByPlayerId: new Map(),
-      lastAvatarEmojiReactionAtByPlayerId: new Map(),
-      activeVoteKickId: null,
-      lobbyVoteKickedPlayerIds: new Set(),
-      fullKickBlockedSessionIds: new Set(),
-      voteKickCooldownExpiresAtByTargetId: new Map(),
-      voteKickTimersById: new Map(),
-    }
-
-    this.rooms.set(code, room)
+    const room = this.openRoom(now, input.houseRules)
+    room.hostPlayerId = host.id
+    room.players.push(host)
+    room.sessionToPlayerId.set(sessionId, host.id)
 
     return ok({
       room: snapshot(room),
       player: host,
     })
+  }
+
+  /** Opens an empty room whose first player to join becomes the host. */
+  createInviteRoom(): CommandResult<CreateInviteRoomResponse> {
+    this.pruneExpiredRooms()
+    return ok({ room: snapshot(this.openRoom(new Date().toISOString())) })
   }
 
   getRoom(code: string): CommandResult<RoomSnapshot> {
@@ -347,6 +319,7 @@ export class RoomManager {
     room.players.push(player)
     room.players.sort((a, b) => a.seat - b.seat)
     room.sessionToPlayerId.set(sessionId, player.id)
+    room.hostPlayerId ??= player.id
     if (room.status === "playing" && room.gameState) {
       const waiting = addWaitingPlayer(
         room.gameState,
@@ -1547,6 +1520,47 @@ export class RoomManager {
       reason: "full-kicked",
       message: FULL_KICK_EVICTION_MESSAGE,
     }
+  }
+
+  private openRoom(now: string, houseRules?: Partial<HouseRules>): ManagedRoom {
+    const code = this.createUniqueCode()
+    const room: ManagedRoom = {
+      code,
+      status: "lobby",
+      hostPlayerId: null,
+      crownPlayerId: null,
+      nextMatchDirection: 1,
+      players: [],
+      chatMessages: [],
+      voteKick: {
+        activeVoteKickId: null,
+        lobbyVoteKickedPlayerIds: [],
+        cooldowns: [],
+      },
+      houseRules: mergeHouseRules(houseRules),
+      game: null,
+      gameState: null,
+      chatTyping: new Map(),
+      lastReactionAt: new Map(),
+      lastTypingAt: new Map(),
+      matchStartedAt: null,
+      matchFinishedAt: null,
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+      sessionToPlayerId: new Map(),
+      connectionIdsByPlayerId: new Map(),
+      lastChatAtByPlayerId: new Map(),
+      lastAvatarEmojiReactionAtByPlayerId: new Map(),
+      activeVoteKickId: null,
+      lobbyVoteKickedPlayerIds: new Set(),
+      fullKickBlockedSessionIds: new Set(),
+      voteKickCooldownExpiresAtByTargetId: new Map(),
+      voteKickTimersById: new Map(),
+    }
+
+    this.rooms.set(code, room)
+    return room
   }
 
   private createUniqueCode(): string {

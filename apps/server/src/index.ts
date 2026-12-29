@@ -4,6 +4,7 @@ import {
   type ServerResponse,
 } from "node:http"
 
+import { createReadStream } from "node:fs"
 import { Server } from "socket.io"
 
 import type {
@@ -21,6 +22,8 @@ import { GiphyService } from "./giphy"
 import { MusicController } from "./dj-bot"
 import { RoomMusic } from "./room-music"
 import { YouTubeService } from "./youtube"
+import { Lounge, TempoLookup } from "./lounge"
+import { DjAudio, DjAudioError, DjBooths } from "./dj-booth"
 import { ROOM_MEMORY_CLEANUP_INTERVAL_MS, RoomManager } from "./room-manager"
 
 type IceServerConfig = {
@@ -63,6 +66,7 @@ const rooms = new RoomManager({
       const targetSocket = io.sockets.sockets.get(socketId)
       if (!targetSocket) continue
       voice.release(targetSocket)
+      booths.release(targetSocket)
       targetSocket.emit("room:evicted", {
         roomCode: code,
         reason,
@@ -72,6 +76,7 @@ const rooms = new RoomManager({
       targetSocket.data.roomCode = undefined
       targetSocket.data.playerId = undefined
     }
+    io.to(code).emit("world:left", { playerId })
     io.to(code).emit("room:event", {
       type: "player-left",
       playerId,
@@ -104,6 +109,20 @@ const music = new MusicController({
     void emitRoomState(code, room)
   },
 })
+
+const lounge = new Lounge({
+  tempoLookup: new TempoLookup(),
+  nowPlaying: (code) => roomMusic.snapshot(code).nowPlaying,
+  playerName: (code, playerId) => {
+    const room = rooms.getRoom(code)
+    return room.ok
+      ? (room.data.players.find((player) => player.id === playerId)?.name ??
+          null)
+      : null
+  },
+})
+
+const djAudio = new DjAudio({ binary: process.env.YT_DLP_PATH })
 
 const httpServer = createServer(async (req, res) => {
   setCorsHeaders(req, res)
@@ -199,10 +218,53 @@ const httpServer = createServer(async (req, res) => {
     return
   }
 
+  if (req.method === "GET" && url.pathname === "/dj/audio") {
+    const roomCode = firstHeader(req.headers["x-room-code"])
+    const sessionId = firstHeader(req.headers["x-player-session-id"])
+    if (
+      !rooms.hasPlayerSession(roomCode, sessionId) ||
+      !booths.isDj(roomCode, sessionId)
+    ) {
+      sendJson(req, res, 403, {
+        error: {
+          code: "dj-audio-forbidden",
+          message: "Take the decks before loading songs.",
+        },
+      })
+      return
+    }
+    try {
+      const file = await djAudio.fileFor(url.searchParams.get("v") ?? "")
+      res.writeHead(200, {
+        "Content-Type": file.contentType,
+        "Content-Length": file.size,
+        "Cache-Control": "private, max-age=3600",
+      })
+      createReadStream(file.path).pipe(res)
+    } catch (cause) {
+      const known = cause instanceof DjAudioError
+      if (!known) console.error("DJ audio failed", cause)
+      sendJson(req, res, known && cause.code === "unavailable" ? 503 : 502, {
+        error: {
+          code: "dj-audio-failed",
+          message: known
+            ? cause.message
+            : "Couldn't get that song. Try another.",
+        },
+      })
+    }
+    return
+  }
+
   const roomMatch = url.pathname.match(/^\/rooms\/([A-Za-z0-9]{6})$/)
   if (req.method === "GET" && roomMatch) {
     const result = rooms.getRoom(roomMatch[1] ?? "")
     sendJson(req, res, result.ok ? 200 : 404, result)
+    return
+  }
+
+  if (req.method === "POST" && url.pathname === "/rooms/invite") {
+    sendJson(req, res, 201, rooms.createInviteRoom())
     return
   }
 
@@ -243,9 +305,17 @@ const io = new Server<
 })
 
 const voice = new RoomVoice(io)
+const booths = new DjBooths(io, (roomCode, playerId) => {
+  const room = rooms.getRoom(roomCode)
+  return room.ok
+    ? (room.data.players.find((player) => player.id === playerId)?.name ?? null)
+    : null
+})
 
 io.on("connection", (socket) => {
   voice.attach(socket)
+  lounge.attach(socket)
+  booths.attach(socket)
   registerPartyHandlers(socket, rooms, (code, room) => {
     void emitRoomState(code, room)
   })
@@ -266,6 +336,7 @@ io.on("connection", (socket) => {
 
     if (changedSeat) {
       voice.release(socket)
+      booths.release(socket)
       const previousSnapshot = rooms.unregisterConnection(
         previousRoomCode,
         previousPlayerId,
@@ -721,6 +792,8 @@ function firstHeader(value: string | Array<string> | undefined): string {
 function clearExpiredRoomRuntimeState(roomCode: string) {
   voice.clearRoom(roomCode)
   roomMusic.clearRoom(roomCode)
+  lounge.clearRoom(roomCode)
+  booths.clearRoom(roomCode)
   io.to(roomCode).emit("room:error", {
     code: "room-expired",
     message: "This room expired after 7 days of inactivity.",
