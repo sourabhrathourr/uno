@@ -205,3 +205,109 @@ it("requires resync after an unknown vote acknowledgement and avoids duplicate r
     f.received.filter((event) => event === "room:castVoteKick")
   ).toHaveLength(1)
 })
+
+it("supports vote-read/vote-cast on full-kick polls and clears state when evicted", async () => {
+  const a = f.client(200),
+    b = f.client(200),
+    c = f.client(200)
+  await a.execute({ action: "create", name: "Initiator" })
+  const code = a.status().room!.code
+  await b.execute({ action: "join", code, name: "Voter" })
+  await c.execute({ action: "join", code, name: "Target" })
+  const targetId = c.status().playerId!
+
+  // Stage 1: soft-kick Target in lobby
+  const soft = f.manager.startVoteKick(code, a.status().playerId!, targetId)
+  if (!soft.ok) throw new Error(soft.error.message)
+  const softId = soft.data.voteKick.activeVoteKickId!
+  f.publish(code, soft.data)
+  await expect.poll(() => b.status().pending.voteKick?.actionable).toBe(true)
+  await b.execute({ action: "vote-cast", voteKickId: softId, choice: "yes" })
+  f.resolveVoteKick(code, softId)
+  await expect
+    .poll(() => b.status().room?.voteKick.lobbyVoteKickedPlayerIds)
+    .toEqual([targetId])
+
+  // Stage 2: full-kick Target in lobby
+  const full = f.manager.startVoteKick(code, a.status().playerId!, targetId)
+  if (!full.ok) throw new Error(full.error.message)
+  const fullId = full.data.voteKick.activeVoteKickId!
+  f.publish(code, full.data)
+  await expect.poll(() => b.status().pending.voteKick?.actionable).toBe(true)
+  await expect(b.execute({ action: "vote-read" })).resolves.toMatchObject({
+    poll: { id: fullId, kind: "full", targetPlayerName: "Target" },
+    actionable: true,
+  })
+  await b.execute({ action: "vote-cast", voteKickId: fullId, choice: "yes" })
+
+  // Populate typing, mentions, and uncertainAction before eviction to confirm full reset.
+  await a.execute({
+    action: "chat-send",
+    body: "bye @Target",
+    mentionPlayerIds: [targetId],
+  })
+  await expect
+    .poll(() => c.status().chat.pendingMentionIds.length)
+    .toBe(1)
+  await a.execute({ action: "chat-typing", typing: true })
+  await expect.poll(() => c.status().chat.typing.length).toBe(1)
+  f.controls.dropAckFor = "room:sendChatMessage"
+  await expect(
+    c.execute({ action: "chat-send", body: "unconfirmed" })
+  ).rejects.toMatchObject({ code: "outcome-unknown" })
+  f.controls.dropAckFor = ""
+  expect(c.status().needsResync).toBe(true)
+  expect(c.status().uncertainAction).toBe("chat-send")
+
+  const notices: unknown[] = []
+  c.on("notice", (notice) => notices.push(notice))
+  f.resolveVoteKick(code, fullId)
+
+  await expect.poll(() => c.status().room).toBeNull()
+  expect(c.status()).toMatchObject({
+    playerId: null,
+    joined: false,
+    needsResync: false,
+    uncertainAction: null,
+    chat: {
+      pendingMentionIds: [],
+      typing: [],
+    },
+  })
+  expect(notices).toContainEqual(
+    expect.objectContaining({
+      type: "evicted",
+      event: expect.objectContaining({
+        roomCode: code,
+        reason: "full-kicked",
+      }),
+    })
+  )
+  await expect(
+    b.execute({ action: "vote-read", voteKickId: fullId })
+  ).resolves.toMatchObject({
+    open: false,
+    poll: { kind: "full", status: "passed", result: "full-kicked" },
+  })
+
+  // Confirm the evicted client can cleanly join another room and act without resync
+  // and without replaying historical chat notices from the new room.
+  const d = f.client(200)
+  await d.execute({ action: "create", name: "OtherHost" })
+  const otherCode = d.status().room!.code
+  await d.execute({ action: "chat-send", body: "pre-existing history" })
+  notices.length = 0
+  await c.execute({ action: "join", code: otherCode, name: "Target" })
+  await expect(
+    c.execute({ action: "ready", ready: true })
+  ).resolves.toBeDefined()
+  expect(
+    notices.filter(
+      (notice) =>
+        typeof notice === "object" &&
+        notice !== null &&
+        "type" in notice &&
+        notice.type === "chat-message"
+    )
+  ).toEqual([])
+})

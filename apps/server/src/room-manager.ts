@@ -40,6 +40,7 @@ import {
   projectSupportView,
   kickSupporter as kickSupportLink,
   releaseInactiveSupportLinks,
+  removeFullKickedPlayer,
   requestSupport as createSupportRequest,
   respondToSupportRequest as resolveSupportRequest,
   sendAvatarEmojiReaction as applyAvatarEmojiReaction,
@@ -71,6 +72,7 @@ import {
   type SetSeatOrderInput,
   type StageCardsInput,
   type VoteKickChoice,
+  type VoteKickKind,
   type VoteKickPoll,
 } from "@workspace/game"
 
@@ -90,6 +92,7 @@ type ManagedRoom = RoomSnapshot & {
   lastAvatarEmojiReactionAtByPlayerId: Map<string, number>
   activeVoteKickId: string | null
   lobbyVoteKickedPlayerIds: Set<string>
+  fullKickBlockedSessionIds: Set<string>
   voteKickCooldownExpiresAtByTargetId: Map<string, number>
   voteKickTimersById: Map<string, ReturnType<typeof setTimeout>>
 }
@@ -105,11 +108,21 @@ type ResolvedGif = {
   label: string
 }
 
+export type PlayerEvictionEvent = {
+  code: string
+  playerId: string
+  playerName: string
+  socketIds: string[]
+  reason: "full-kicked"
+  message: string
+}
+
 type RoomManagerOptions = {
   resolveGif?: (provider: GifProvider, id: string) => ResolvedGif | null
   onRoomUpdated?: (code: string, room: RoomSnapshot) => void
   onChatTypingUpdated?: (code: string, players: ChatTypingPlayer[]) => void
   onRoomExpired?: (code: string) => void
+  onPlayerEvicted?: (event: PlayerEvictionEvent) => void
 }
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -118,6 +131,8 @@ const CHAT_RATE_LIMIT_MS = 650
 const AVATAR_EMOJI_REACTION_RATE_LIMIT_MS = 1_200
 const VOTE_KICK_DURATION_MS = 25_000
 const VOTE_KICK_COOLDOWN_MS = 60_000
+const FULL_KICK_EVICTION_MESSAGE =
+  "You were removed from this room for this match. You can rejoin after this match ends."
 export const ROOM_MEMORY_TTL_MS = 7 * 24 * 60 * 60 * 1000
 export const ROOM_MEMORY_CLEANUP_INTERVAL_MS = 60 * 60 * 1000
 
@@ -131,12 +146,14 @@ export class RoomManager {
   private readonly onRoomUpdated?: RoomManagerOptions["onRoomUpdated"]
   private readonly onChatTypingUpdated?: RoomManagerOptions["onChatTypingUpdated"]
   private readonly onRoomExpired?: RoomManagerOptions["onRoomExpired"]
+  private readonly onPlayerEvicted?: RoomManagerOptions["onPlayerEvicted"]
 
   constructor(options: RoomManagerOptions = {}) {
     this.resolveGif = options.resolveGif
     this.onRoomUpdated = options.onRoomUpdated
     this.onRoomExpired = options.onRoomExpired
     this.onChatTypingUpdated = options.onChatTypingUpdated
+    this.onPlayerEvicted = options.onPlayerEvicted
   }
 
   createRoom(input: CreateRoomRequest): CommandResult<CreateRoomResponse> {
@@ -258,6 +275,10 @@ export class RoomManager {
       return fail("invalid-session", "Missing player session.")
     }
 
+    if (room.fullKickBlockedSessionIds.has(sessionId)) {
+      return fail("full-kicked-player", FULL_KICK_EVICTION_MESSAGE)
+    }
+
     const existingPlayerId = room.sessionToPlayerId.get(sessionId)
     if (existingPlayerId) {
       const player = room.players.find(
@@ -296,6 +317,7 @@ export class RoomManager {
     })
 
     room.players.push(player)
+    room.players.sort((a, b) => a.seat - b.seat)
     room.sessionToPlayerId.set(sessionId, player.id)
     room.hostPlayerId ??= player.id
     if (room.status === "playing" && room.gameState) {
@@ -835,6 +857,7 @@ export class RoomManager {
 
     const targetValidation = validateVoteKickTarget(room, targetPlayerId)
     if (!targetValidation.ok) return targetValidation
+    const kickKind = targetValidation.data
 
     const eligibleVoterIds = eligibleVoteKickVoterIds(room, targetPlayerId)
     if (!eligibleVoterIds.includes(initiatorPlayerId)) {
@@ -850,6 +873,7 @@ export class RoomManager {
     const id = randomUUID()
     const poll = projectVoteKickPoll({
       id,
+      kind: kickKind,
       initiatorPlayerId,
       initiatorPlayerName: initiator.name,
       targetPlayerId,
@@ -874,7 +898,10 @@ export class RoomManager {
       playerName: initiator.name,
       channel: "public",
       kind: "vote-kick",
-      body: `Kick ${target.name}?`,
+      body:
+        kickKind === "full"
+          ? `Full kick ${target.name}?`
+          : `Kick ${target.name}?`,
       mentionPlayerIds: [],
       voteKick: poll,
       createdAt,
@@ -1355,23 +1382,84 @@ export class RoomManager {
     const poll = message?.voteKick
     if (!message || !poll || poll.status !== "open") return ok(snapshot(room))
 
+    const kind: VoteKickKind = poll.kind ?? "soft"
     const yesCount = poll.votes.filter((vote) => vote.choice === "yes").length
     const passed = yesCount > poll.eligibleVoterIds.length / 2
     const resolvedAtMs = Date.now()
     const resolvedAt = new Date(resolvedAtMs).toISOString()
 
+    if (
+      room.status === "playing" &&
+      room.gameState &&
+      settlePartyChoices(room.gameState, gameContext(room))
+    ) {
+      syncRoomStatus(room)
+      this.schedulePartyChoices(room)
+    }
+
+    const closePoll = (
+      status: "passed" | "failed",
+      result: "kicked" | "full-kicked" | "not-kicked"
+    ) => {
+      message.voteKick = projectVoteKickPoll({
+        ...poll,
+        kind,
+        status,
+        result,
+        resolvedAt,
+      })
+      room.activeVoteKickId =
+        room.activeVoteKickId === voteKickId ? null : room.activeVoteKickId
+      const timer = room.voteKickTimersById.get(voteKickId)
+      if (timer) clearTimeout(timer)
+      room.voteKickTimersById.delete(voteKickId)
+      touch(room, resolvedAt)
+    }
+
+    const target = findPlayer(room, poll.targetPlayerId)
+    const matchFinished =
+      room.status === "finished" ||
+      (room.status === "playing" &&
+        (!room.gameState || room.gameState.turnPlayerId === null))
+    const staleFullTarget =
+      kind === "full" && !isVoteKicked(room, poll.targetPlayerId)
+    if (!target || matchFinished || staleFullTarget) {
+      closePoll("failed", "not-kicked")
+      return ok(snapshot(room))
+    }
+
+    let eviction: PlayerEvictionEvent | null = null
+
     if (passed) {
-      if (room.status === "lobby") {
+      if (kind === "full") {
+        if (room.status === "playing" && room.gameState) {
+          const removed = removeFullKickedPlayer(
+            room.gameState,
+            gameContext(room),
+            poll.targetPlayerId
+          )
+          if (!removed.ok) {
+            closePoll("failed", "not-kicked")
+            return ok(snapshot(room))
+          }
+          settlePartyChoices(room.gameState, gameContext(room))
+          syncRoomStatus(room)
+          this.schedulePartyChoices(room)
+        }
+        eviction = this.evictPlayerFromRoom(room, target)
+      } else if (room.status === "lobby") {
         room.lobbyVoteKickedPlayerIds.add(poll.targetPlayerId)
-        const target = findPlayer(room, poll.targetPlayerId)
-        if (target) target.ready = false
+        target.ready = false
       } else if (room.gameState) {
         const result = applyVoteKickPlayer(
           room.gameState,
           gameContext(room),
           poll.targetPlayerId
         )
-        if (!result.ok) return result
+        if (!result.ok) {
+          closePoll("failed", "not-kicked")
+          return ok(snapshot(room))
+        }
         settlePartyChoices(room.gameState, gameContext(room))
         syncRoomStatus(room)
         this.schedulePartyChoices(room)
@@ -1383,19 +1471,55 @@ export class RoomManager {
       )
     }
 
-    message.voteKick = projectVoteKickPoll({
-      ...poll,
-      status: passed ? "passed" : "failed",
-      result: passed ? "kicked" : "not-kicked",
-      resolvedAt,
-    })
-    room.activeVoteKickId =
-      room.activeVoteKickId === voteKickId ? null : room.activeVoteKickId
-    const timer = room.voteKickTimersById.get(voteKickId)
-    if (timer) clearTimeout(timer)
-    room.voteKickTimersById.delete(voteKickId)
-    touch(room, resolvedAt)
+    closePoll(
+      passed ? "passed" : "failed",
+      passed ? (kind === "full" ? "full-kicked" : "kicked") : "not-kicked"
+    )
+    if (eviction) this.onPlayerEvicted?.(eviction)
     return ok(snapshot(room))
+  }
+
+  private evictPlayerFromRoom(
+    room: ManagedRoom,
+    target: Player
+  ): PlayerEvictionEvent {
+    const socketIds = Array.from(
+      room.connectionIdsByPlayerId.get(target.id) ?? []
+    )
+    room.connectionIdsByPlayerId.delete(target.id)
+
+    for (const [sessionId, mappedPlayerId] of room.sessionToPlayerId) {
+      if (mappedPlayerId !== target.id) continue
+      room.sessionToPlayerId.delete(sessionId)
+      if (room.status !== "finished") {
+        room.fullKickBlockedSessionIds.add(sessionId)
+      }
+    }
+
+    this.clearChatTyping(room, target.id)
+    room.players = room.players.filter((player) => player.id !== target.id)
+    room.lobbyVoteKickedPlayerIds.delete(target.id)
+    room.voteKickCooldownExpiresAtByTargetId.delete(target.id)
+    room.lastChatAtByPlayerId.delete(target.id)
+    room.lastReactionAt.delete(target.id)
+    room.lastTypingAt.delete(target.id)
+    room.lastAvatarEmojiReactionAtByPlayerId.delete(target.id)
+
+    if (room.hostPlayerId === target.id) {
+      room.hostPlayerId = pickNextHostPlayerId(room)
+    }
+    if (room.crownPlayerId === target.id) {
+      room.crownPlayerId = null
+    }
+
+    return {
+      code: room.code,
+      playerId: target.id,
+      playerName: target.name,
+      socketIds,
+      reason: "full-kicked",
+      message: FULL_KICK_EVICTION_MESSAGE,
+    }
   }
 
   private openRoom(now: string, houseRules?: Partial<HouseRules>): ManagedRoom {
@@ -1430,6 +1554,7 @@ export class RoomManager {
       lastAvatarEmojiReactionAtByPlayerId: new Map(),
       activeVoteKickId: null,
       lobbyVoteKickedPlayerIds: new Set(),
+      fullKickBlockedSessionIds: new Set(),
       voteKickCooldownExpiresAtByTargetId: new Map(),
       voteKickTimersById: new Map(),
     }
@@ -1642,15 +1767,11 @@ function isVoteKicked(room: ManagedRoom, playerId: string): boolean {
 function validateVoteKickTarget(
   room: ManagedRoom,
   targetPlayerId: string
-): CommandResult<null> {
+): CommandResult<VoteKickKind> {
   if (room.status === "lobby") {
-    if (room.lobbyVoteKickedPlayerIds.has(targetPlayerId)) {
-      return fail(
-        "vote-kick-target-ineligible",
-        "That player is already vote-kicked."
-      )
-    }
-    return ok(null)
+    return ok(
+      room.lobbyVoteKickedPlayerIds.has(targetPlayerId) ? "full" : "soft"
+    )
   }
 
   if (!room.gameState?.playerOrder.includes(targetPlayerId)) {
@@ -1662,18 +1783,29 @@ function validateVoteKickTarget(
   ).players.find((playerState) => playerState.playerId === targetPlayerId)
   if (!publicTarget)
     return fail("player-not-found", "That player is not part of this match.")
+  if (publicTarget.voteKicked) {
+    return ok("full")
+  }
   if (
     publicTarget.eliminated ||
     publicTarget.winnerPlacement ||
-    publicTarget.waiting ||
-    publicTarget.voteKicked
+    publicTarget.waiting
   ) {
     return fail(
       "vote-kick-target-ineligible",
-      "Choose an active player to vote-kick."
+      "Choose an active or vote-kicked player to vote-kick."
     )
   }
-  return ok(null)
+  return ok("soft")
+}
+
+function pickNextHostPlayerId(room: ManagedRoom): string | null {
+  const bySeat = room.players.slice().sort((a, b) => a.seat - b.seat)
+  const preferred =
+    bySeat.find((p) => p.connected && !isVoteKicked(room, p.id)) ??
+    bySeat.find((p) => p.connected) ??
+    bySeat[0]
+  return preferred?.id ?? null
 }
 
 function eligibleVoteKickVoterIds(
@@ -1837,6 +1969,7 @@ function syncRoomStatus(room: ManagedRoom) {
   }
   if (room.gameState?.turnPlayerId === null) {
     room.status = "finished"
+    room.fullKickBlockedSessionIds.clear()
     // First place takes the crown: they pick the seating and start the next match.
     const winnerPlayerId = room.gameState.winnerPlayerId
     if (winnerPlayerId && findPlayer(room, winnerPlayerId)) {

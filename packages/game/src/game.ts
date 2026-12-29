@@ -24,6 +24,7 @@ export type GameEventType =
   | "player-waiting"
   | "game-won"
   | "player-vote-kicked"
+  | "player-full-kicked"
   | "support-started"
   | "support-ended"
   | "support-kicked"
